@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% set active = "reports" %}
+
+{% block title %}Reports — Inventory Reorder System{% endblock %}
+{% block page_title %}Reports & Analytics{% endblock %}
+{% block page_badge %}4 reports{% endblock %}
+
+{% block content %}
+
+<div class="tabs">
+  <button class="tab-btn active"  data-group="rpt" data-target="rpt-lowstock">⚠ Low Stock</button>
+  <button class="tab-btn"         data-group="rpt" data-target="rpt-movers">📈 Fast/Slow Movers</button>
+  <button class="tab-btn"         data-group="rpt" data-target="rpt-suppliers">🏭 Supplier Performance</button>
+  <button class="tab-btn"         data-group="rpt" data-target="rpt-monthly">📅 Monthly Summary</button>
+  <button class="tab-btn"         data-group="rpt" data-target="rpt-audit">🔍 Audit Log</button>
+</div>
+
+<!-- ── Low Stock ── -->
+<div class="tab-panel active" data-group="rpt" id="rpt-lowstock">
+  <div class="card">
+    <div class="card-header"><h3>⚠ Products At or Below Reorder Level</h3></div>
+    {% if low_stock %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>SKU</th><th>Product</th><th>Category</th>
+            <th>On Hand</th><th>Reorder At</th><th>Deficit</th>
+            <th>Reorder Qty</th><th>Last Updated</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in low_stock %}
+          <tr>
+            <td class="mono">{{ r.sku }}</td>
+            <td>{{ r.product_name }}</td>
+            <td><small class="text-muted">{{ r.category or '—' }}</small></td>
+            <td class="text-danger" style="font-weight:700">{{ r.quantity_on_hand }}</td>
+            <td>{{ r.reorder_level }}</td>
+            <td><span class="badge badge-low">-{{ r.deficit }}</span></td>
+            <td>{{ r.reorder_quantity }}</td>
+            <td class="text-muted">{{ (r.last_updated|string)[:16] if r.last_updated else '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state"><span class="icon">✅</span>All stocks healthy!</div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ── Fast/Slow Movers ── -->
+<div class="tab-panel" data-group="rpt" id="rpt-movers">
+  <div class="card">
+    <div class="card-header"><h3>📈 Units Sold — Last 30 Days</h3></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>SKU</th><th>Product</th><th>Category</th>
+            <th>Units Sold</th><th>Avg / Day</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in movers %}
+          <tr>
+            <td style="font-weight:700;color:{% if loop.index <= 3 %}var(--success){% elif loop.index > movers|length - 3 %}var(--danger){% else %}var(--text-muted){% endif %}">
+              {{ loop.index }}
+            </td>
+            <td class="mono">{{ r.sku }}</td>
+            <td>{{ r.product_name }}</td>
+            <td><small class="text-muted">{{ r.category or '—' }}</small></td>
+            <td style="font-weight:600">{{ r.units_sold_30d }}</td>
+            <td>{{ r.avg_daily_sales }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ── Supplier Performance ── -->
+<div class="tab-panel" data-group="rpt" id="rpt-suppliers">
+  <div class="card">
+    <div class="card-header"><h3>🏭 Supplier Performance</h3></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Supplier</th><th>Reliability</th><th>Quoted Lead</th>
+            <th>Total POs</th><th>Received</th><th>On-Time %</th><th>Avg Actual Lead</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in suppliers %}
+          <tr>
+            <td><strong>{{ r.supplier_name }}</strong></td>
+            <td>
+              <span style="color:{% if r.reliability_score >= 8 %}var(--success){% elif r.reliability_score >= 5 %}var(--warning){% else %}var(--danger){% endif %}">
+                ★ {{ r.reliability_score }}
+              </span>
+            </td>
+            <td>{{ r.quoted_lead_days }}d</td>
+            <td>{{ r.total_orders }}</td>
+            <td>{{ r.received_orders }}</td>
+            <td>
+              {% if r.on_time_pct is not none %}
+              <span style="color:{% if r.on_time_pct >= 80 %}var(--success){% elif r.on_time_pct >= 50 %}var(--warning){% else %}var(--danger){% endif %}">
+                {{ r.on_time_pct }}%
+              </span>
+              {% else %}—{% endif %}
+            </td>
+            <td>{{ r.avg_actual_lead_days or '—' }}{% if r.avg_actual_lead_days %}d{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ── Monthly Summary ── -->
+<div class="tab-panel" data-group="rpt" id="rpt-monthly">
+  <div class="card">
+    <div class="card-header"><h3>📅 Monthly Purchase Order Summary</h3></div>
+    {% if monthly %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Month</th><th>PO Count</th><th>Total Units</th><th>Total Value</th><th>Received Value</th></tr>
+        </thead>
+        <tbody>
+          {% for r in monthly %}
+          <tr>
+            <td><strong>{{ r.month }}</strong></td>
+            <td>{{ r.po_count }}</td>
+            <td>{{ r.total_units }}</td>
+            <td style="font-weight:600">${{ '%.2f'|format(r.total_value or 0) }}</td>
+            <td class="text-success">${{ '%.2f'|format(r.received_value or 0) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state"><span class="icon">📭</span>No purchase orders yet.</div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ── Audit Log ── -->
+<div class="tab-panel" data-group="rpt" id="rpt-audit">
+  <div class="card">
+    <div class="card-header">
+      <h3>🔍 Audit Log <small class="text-muted">(last 50)</small></h3>
+    </div>
+    {% if audit %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Table</th><th>Record</th><th>Action</th><th>Old Value</th><th>New Value</th><th>Changed At</th></tr>
+        </thead>
+        <tbody>
+          {% for r in audit %}
+          <tr>
+            <td class="text-muted">{{ r.log_id }}</td>
+            <td><span class="mono">{{ r.table_name }}</span></td>
+            <td>{{ r.record_id }}</td>
+            <td>
+              <span class="badge {% if r.action == 'INSERT' %}badge-ok{% elif r.action == 'UPDATE' %}badge-sent{% else %}badge-cancelled{% endif %}">
+                {{ r.action }}
+              </span>
+            </td>
+            <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.78rem"
+                class="text-muted" title="{{ r.old_value }}">{{ r.old_value or '—' }}</td>
+            <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.78rem"
+                title="{{ r.new_value }}">{{ r.new_value or '—' }}</td>
+            <td class="text-muted">{{ (r.changed_at|string)[:16] if r.changed_at else '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state"><span class="icon">📝</span>No audit entries yet.</div>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

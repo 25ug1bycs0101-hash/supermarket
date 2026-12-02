@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Purchase Orders - Inventory Reorder System{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Purchase Orders</h1>
+        <p class="subtitle">Inspect automated reorders, send to suppliers, or mark deliveries received.</p>
+    </div>
+    <div class="filter-tabs">
+        {% for st in ["ALL", "PENDING", "SENT", "RECEIVED", "CANCELLED"] %}
+        <a href="/purchase-orders?status={{ st }}" class="{% if current_status == st %}active{% endif %}">{{ st }}</a>
+        {% endfor %}
+    </div>
+</div>
+
+<section class="card">
+    {% if orders %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>PO #</th>
+                    <th>Supplier</th>
+                    <th>Items</th>
+                    <th>Strategy</th>
+                    <th>Total Cost</th>
+                    <th>Status</th>
+                    <th>Simulated Email Log</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for po in orders %}
+                <tr>
+                    <td><strong>#{{ po.po_id }}</strong></td>
+                    <td>{{ po.supplier_name }}</td>
+                    <td>
+                        {% for item in po["items"] %}
+                        <div>{{ item.ordered_qty }} &times; {{ item.product_name }} (${{ "%.2f"|format(item.unit_cost) }})</div>
+                        {% endfor %}
+                    </td>
+                    <td class="mono">{{ po.strategy_used }}</td>
+                    <td>${{ "%.2f"|format(po.total_cost) }}</td>
+                    <td><span class="badge badge-{{ po.status|lower }}">{{ po.status }}</span></td>
+                    <td class="mono">{{ po.email_log or "-" }}</td>
+                    <td>
+                        <div class="inline-form">
+                            {% if po.status == "PENDING" %}
+                            <form method="post" action="/ui/purchase-orders/{{ po.po_id }}/send">
+                                <button type="submit" class="btn btn-sm">Send</button>
+                            </form>
+                            {% endif %}
+                            {% if po.status in ["PENDING", "SENT"] %}
+                            <form method="post" action="/ui/purchase-orders/{{ po.po_id }}/receive">
+                                <button type="submit" class="btn btn-sm btn-success">Receive</button>
+                            </form>
+                            <form method="post" action="/ui/purchase-orders/{{ po.po_id }}/cancel">
+                                <button type="submit" class="btn btn-sm btn-danger">Cancel</button>
+                            </form>
+                            {% else %}
+                            <span class="muted">{{ po.received_at or "Closed" }}</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="empty-state">No purchase orders match the selected filter.</p>
+    {% endif %}
+</section>
+{% endblock %}

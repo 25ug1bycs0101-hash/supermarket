@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>{% block title %}Inventory System{% endblock %}</title>
+  <meta name="description" content="Automated Inventory Reorder System — monitor stock and auto-raise purchase orders."/>
+  <link rel="stylesheet" href="/static/style.css"/>
+</head>
+<body>
+
+<!-- ── Sidebar ── -->
+<aside class="sidebar">
+  <div class="sidebar-brand">
+    <h1>📦 Inventory<br/>Reorder System</h1>
+    <span>Automated Supply Chain</span>
+  </div>
+  <nav>
+    <a href="/dashboard"   class="nav-link {% if active=='dashboard' %}active{% endif %}">
+      <span class="icon">🏠</span> Dashboard
+    </a>
+    <a href="/ui/products" class="nav-link {% if active=='products' %}active{% endif %}">
+      <span class="icon">📋</span> Products & Stock
+    </a>
+    <a href="/ui/orders"   class="nav-link {% if active=='orders' %}active{% endif %}">
+      <span class="icon">🛒</span> Purchase Orders
+    </a>
+    <a href="/ui/reports"  class="nav-link {% if active=='reports' %}active{% endif %}">
+      <span class="icon">📊</span> Reports
+    </a>
+    <a href="/docs"        class="nav-link" target="_blank">
+      <span class="icon">📄</span> API Docs
+    </a>
+  </nav>
+  <div class="sidebar-footer">v2.0.0 &nbsp;·&nbsp; MySQL</div>
+</aside>
+
+<!-- ── Main ── -->
+<div class="main">
+  <div class="topbar">
+    <h2>{% block page_title %}{% endblock %}</h2>
+    <span class="badge">{% block page_badge %}{% endblock %}</span>
+  </div>
+
+  <!-- Flash messages -->
+  <div id="flash"></div>
+
+  <div class="content">
+    {% block content %}{% endblock %}
+  </div>
+</div>
+
+<script>
+function flash(msg, type='success') {
+  const el = document.createElement('div');
+  el.className = `flash-msg ${type}`;
+  el.textContent = msg;
+  document.getElementById('flash').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+// Tab switching
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const group = btn.dataset.group;
+      document.querySelectorAll(`.tab-btn[data-group="${group}"]`)
+              .forEach(b => b.classList.remove('active'));
+      document.querySelectorAll(`.tab-panel[data-group="${group}"]`)
+              .forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(btn.dataset.target).classList.add('active');
+    });
+  });
+});
+</script>
+
+{% block scripts %}{% endblock %}
+</body>
+</html>

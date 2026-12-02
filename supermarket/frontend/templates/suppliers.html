@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Suppliers - Inventory Reorder System{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Suppliers &amp; Sourcing</h1>
+        <p class="subtitle">Manage vendor reliability scores, unit costs, and delivery lead times.</p>
+    </div>
+</div>
+
+<div class="grid-two">
+    <section class="card">
+        <h2>Add Supplier</h2>
+        <form method="post" action="/ui/suppliers" class="form-grid">
+            <div class="form-group">
+                <label for="sup_name">Name</label>
+                <input id="sup_name" type="text" name="name" required>
+            </div>
+            <div class="form-group">
+                <label for="contact_email">Contact Email</label>
+                <input id="contact_email" type="email" name="contact_email" required>
+            </div>
+            <div class="form-group">
+                <label for="phone">Phone</label>
+                <input id="phone" type="text" name="phone" placeholder="555-0199">
+            </div>
+            <div class="form-group">
+                <label for="reliability_score">Reliability (0 - 1)</label>
+                <input id="reliability_score" type="number" step="0.01" min="0" max="1" name="reliability_score" value="0.92" required>
+            </div>
+            <div class="form-group">
+                <button type="submit" class="btn">Add Supplier</button>
+            </div>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2>Link Product to Supplier</h2>
+        <form method="post" action="/ui/product-suppliers" class="form-grid">
+            <div class="form-group">
+                <label for="ps_product">Product</label>
+                <select id="ps_product" name="product_id" required>
+                    {% for p in products %}
+                    <option value="{{ p.product_id }}">{{ p.name }} ({{ p.sku }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="ps_supplier">Supplier</label>
+                <select id="ps_supplier" name="supplier_id" required>
+                    {% for sup in suppliers %}
+                    <option value="{{ sup.supplier_id }}">{{ sup.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="unit_cost">Unit Cost ($)</label>
+                <input id="unit_cost" type="number" step="0.01" min="0.01" name="unit_cost" required>
+            </div>
+            <div class="form-group">
+                <label for="lead_time_days">Lead Time (Days)</label>
+                <input id="lead_time_days" type="number" min="1" name="lead_time_days" value="3" required>
+            </div>
+            <div class="form-group">
+                <button type="submit" class="btn">Link Offer</button>
+            </div>
+        </form>
+    </section>
+</div>
+
+<section class="card">
+    <h2>Supplier Directory</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Supplier</th>
+                    <th>Email</th>
+                    <th>Phone</th>
+                    <th>Reliability</th>
+                    <th>Supplied Products (Cost / Lead Time)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sup in suppliers %}
+                <tr>
+                    <td><strong>{{ sup.name }}</strong></td>
+                    <td class="mono">{{ sup.contact_email }}</td>
+                    <td>{{ sup.phone or "-" }}</td>
+                    <td>{{ "%.0f"|format(sup.reliability_score * 100) }}%</td>
+                    <td>
+                        {% if sup.products %}
+                            {% for item in sup.products %}
+                            <div>
+                                {{ item.product_name }} — ${{ "%.2f"|format(item.unit_cost) }}, {{ item.lead_time_days }}d
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <span class="muted">No products linked yet</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

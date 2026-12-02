@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% set active = "products" %}
+
+{% block title %}Products & Stock — Inventory Reorder System{% endblock %}
+{% block page_title %}Products & Stock{% endblock %}
+{% block page_badge %}{{ products|length }} products{% endblock %}
+
+{% block content %}
+
+<!-- ── Add Product form ── -->
+<div class="card">
+  <div class="card-header">
+    <h3>➕ Add New Product</h3>
+    <button class="btn btn-primary btn-sm" onclick="toggleForm()">Toggle Form</button>
+  </div>
+  <div class="card-body" id="addForm" style="display:none">
+    <form id="productForm" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:1rem;align-items:end">
+      <div class="form-group">
+        <label>SKU</label>
+        <input type="text" name="sku" placeholder="e.g. BEV-004" required/>
+      </div>
+      <div class="form-group">
+        <label>Name</label>
+        <input type="text" name="name" placeholder="Product name" required/>
+      </div>
+      <div class="form-group">
+        <label>Category</label>
+        <select name="category_id">
+          <option value="">— none —</option>
+          {% for cat in categories %}
+          <option value="{{ cat.category_id }}">{{ cat.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Unit Price ($)</label>
+        <input type="number" name="unit_price" step="0.01" min="0" value="0.00"/>
+      </div>
+      <div class="form-group">
+        <label>Reorder Level</label>
+        <input type="number" name="reorder_level" min="0" value="20"/>
+      </div>
+      <div class="form-group">
+        <label>Reorder Quantity</label>
+        <input type="number" name="reorder_quantity" min="1" value="50"/>
+      </div>
+      <div style="grid-column:1/-1">
+        <button type="submit" class="btn btn-primary">Save Product</button>
+      </div>
+    </form>
+    <div id="addResult" style="margin-top:1rem"></div>
+  </div>
+</div>
+
+<!-- ── Product table ── -->
+<div class="card">
+  <div class="card-header">
+    <h3>📦 Product Inventory</h3>
+    <input type="text" id="search" placeholder="Search products…"
+           style="width:200px;padding:.35rem .7rem;font-size:.82rem"/>
+  </div>
+  <div class="table-wrap">
+    <table id="prodTable">
+      <thead>
+        <tr>
+          <th>SKU</th>
+          <th>Name</th>
+          <th>Category</th>
+          <th>Price</th>
+          <th>On Hand</th>
+          <th>Reorder At</th>
+          <th>Status</th>
+          <th>Stock Bar</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in products %}
+        <tr>
+          <td class="mono">{{ p.sku }}</td>
+          <td><strong>{{ p.name }}</strong></td>
+          <td><small class="text-muted">{{ p.category or '—' }}</small></td>
+          <td>${{ '%.2f'|format(p.unit_price) }}</td>
+          <td style="font-weight:600;{% if p.needs_reorder %}color:var(--danger){% endif %}">
+            {{ p.quantity_on_hand if p.quantity_on_hand is not none else '—' }}
+          </td>
+          <td class="text-muted">{{ p.reorder_level }}</td>
+          <td>
+            {% if p.needs_reorder %}
+            <span class="badge badge-low">LOW STOCK</span>
+            {% else %}
+            <span class="badge badge-ok">OK</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if p.quantity_on_hand is not none %}
+            {% set pct = [((p.quantity_on_hand / (p.reorder_level * 3)) * 100)|int, 100]|min %}
+            <div class="stock-bar">
+              <div class="stock-bar-fill"
+                   style="width:{{ pct }}%;
+                          background:{% if p.needs_reorder %}var(--danger){% elif pct < 50 %}var(--warning){% else %}var(--success){% endif %}">
+              </div>
+            </div>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleForm() {
+  const f = document.getElementById('addForm');
+  f.style.display = f.style.display === 'none' ? 'block' : 'none';
+}
+
+document.getElementById('productForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const payload = Object.fromEntries(fd);
+  payload.unit_price    = parseFloat(payload.unit_price)    || 0;
+  payload.reorder_level = parseInt(payload.reorder_level)   || 20;
+  payload.reorder_quantity = parseInt(payload.reorder_quantity) || 50;
+  if (payload.category_id === '') delete payload.category_id;
+
+  const res = await fetch('/products', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  const result = document.getElementById('addResult');
+  if (res.ok) {
+    result.innerHTML = `<div class="alert alert-success">✅ Product ${data.sku} created (#${data.product_id})</div>`;
+    flash(`Product ${data.sku} created`, 'success');
+    setTimeout(() => location.reload(), 1500);
+  } else {
+    result.innerHTML = `<div class="alert alert-danger">❌ ${data.detail}</div>`;
+    flash(data.detail, 'error');
+  }
+});
+
+// Live search
+document.getElementById('search').addEventListener('input', function() {
+  const q = this.value.toLowerCase();
+  document.querySelectorAll('#prodTable tbody tr').forEach(row => {
+    row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+});
+</script>
+{% endblock %}

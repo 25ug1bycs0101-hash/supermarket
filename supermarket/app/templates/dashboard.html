@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+{% set active = "dashboard" %}
+
+{% block title %}Dashboard — Inventory Reorder System{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_badge %}{{ low_stock|length }} low-stock alerts{% endblock %}
+
+{% block content %}
+
+<!-- ── Stats row ── -->
+<div class="stat-grid">
+  <div class="stat-card danger">
+    <span class="label">⚠ Low Stock Items</span>
+    <span class="value">{{ low_stock|length }}</span>
+    <span class="sub">at or below reorder level</span>
+  </div>
+  <div class="stat-card warning">
+    <span class="label">🛒 Open Orders</span>
+    <span class="value">{{ open_pos|length }}</span>
+    <span class="sub">PENDING or SENT</span>
+  </div>
+  <div class="stat-card info">
+    <span class="label">📦 Active Products</span>
+    <span class="value">{{ products|length }}</span>
+    <span class="sub">in inventory</span>
+  </div>
+</div>
+
+<!-- ── Grid: low-stock + simulate sale ── -->
+<div class="grid-2">
+
+  <!-- Low stock alerts -->
+  <div class="card">
+    <div class="card-header">
+      <h3>⚠ Low Stock Alerts</h3>
+      <a href="/ui/reports" style="font-size:.8rem;color:var(--text-muted)">Full report →</a>
+    </div>
+    {% if low_stock %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>On Hand</th>
+            <th>Reorder At</th>
+            <th>Deficit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in low_stock %}
+          <tr>
+            <td>
+              <span class="mono">{{ item.sku }}</span><br>
+              <small class="text-muted">{{ item.product_name }}</small>
+            </td>
+            <td class="text-danger" style="font-weight:600">{{ item.quantity_on_hand }}</td>
+            <td>{{ item.reorder_level }}</td>
+            <td>
+              <span class="badge badge-low">-{{ item.deficit }}</span>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <span class="icon">✅</span>
+      All stock levels are healthy!
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Simulate Sale form -->
+  <div class="card">
+    <div class="card-header">
+      <h3>🎯 Simulate Sale</h3>
+      <span class="badge" style="background:rgba(108,142,245,.1);color:var(--accent)">Live Demo</span>
+    </div>
+    <div class="card-body">
+      <p class="text-muted" style="font-size:.85rem;margin-bottom:1.25rem">
+        Sell units of a product. If stock drops to/below the reorder level,
+        a purchase order is auto-generated instantly.
+      </p>
+      <form id="saleForm">
+        <div class="form-group">
+          <label for="sel_product">Product</label>
+          <select id="sel_product" name="product_id" required>
+            <option value="">— select product —</option>
+            {% for p in products %}
+            <option value="{{ p.product_id }}">{{ p.name }} ({{ p.sku }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="sel_qty">Quantity to sell</label>
+          <input type="number" id="sel_qty" name="qty" min="1" value="1" required/>
+        </div>
+        <div class="form-group">
+          <label for="sel_strategy">Supplier Strategy</label>
+          <select id="sel_strategy" name="strategy">
+            <option value="CHEAPEST">CHEAPEST (default)</option>
+            <option value="FASTEST">FASTEST (lowest lead time)</option>
+            <option value="MOST_RELIABLE">MOST_RELIABLE (highest score)</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" type="submit" id="saleBtn">
+          💸 Record Sale
+        </button>
+      </form>
+      <div id="saleResult" style="margin-top:1.25rem"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Open Purchase Orders ── -->
+<div class="card">
+  <div class="card-header">
+    <h3>🛒 Open Purchase Orders</h3>
+    <a href="/ui/orders" style="font-size:.8rem;color:var(--text-muted)">Manage all →</a>
+  </div>
+  {% if open_pos %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>PO #</th>
+          <th>Supplier</th>
+          <th>Status</th>
+          <th>Created</th>
+          <th>Expected</th>
+          <th>Items</th>
+          <th class="text-right">Total</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for po in open_pos %}
+        <tr id="po-row-{{ po.po_id }}">
+          <td><strong>#{{ po.po_id }}</strong>
+            {% if po.is_auto_generated %}
+            <span class="badge badge-auto" style="margin-left:.4rem">AUTO</span>
+            {% endif %}
+          </td>
+          <td>{{ po.supplier_name }}</td>
+          <td><span class="badge badge-{{ po.status|lower }}">{{ po.status }}</span></td>
+          <td class="text-muted">{{ (po.created_at|string)[:10] }}</td>
+          <td class="text-muted">{{ po.expected_date or '—' }}</td>
+          <td>{{ po.lines }}</td>
+          <td class="text-right">${{ '%.2f'|format(po.total_cost or 0) }}</td>
+          <td>
+            {% if po.status == 'PENDING' %}
+            <button class="btn btn-warning btn-sm" onclick="advanceStatus({{ po.po_id }}, 'SENT')">Mark Sent</button>
+            {% elif po.status == 'SENT' %}
+            <button class="btn btn-success btn-sm" onclick="advanceStatus({{ po.po_id }}, 'RECEIVED')">Receive</button>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <span class="icon">🎉</span>
+    No open purchase orders.
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ── Simulate Sale ──────────────────────────────────────────
+document.getElementById('saleForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('saleBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Processing…';
+
+  const payload = {
+    product_id: parseInt(document.getElementById('sel_product').value),
+    qty:        parseInt(document.getElementById('sel_qty').value),
+    strategy:   document.getElementById('sel_strategy').value,
+  };
+
+  const result = document.getElementById('saleResult');
+  try {
+    const res = await fetch('/sales', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      result.innerHTML = `<div class="alert alert-danger">❌ ${data.detail}</div>`;
+      flash(data.detail, 'error');
+    } else {
+      let html = `
+        <div class="alert alert-success">
+          ✅ Sold <strong>${data.qty_sold}</strong> units of <strong>${data.sku}</strong><br>
+          Stock remaining: <strong>${data.qty_remaining}</strong>
+          ${data.po_created
+            ? `<br>🛒 Auto-PO <strong>#${data.po_created}</strong> raised!`
+            : ''}
+        </div>`;
+      result.innerHTML = html;
+      flash(`Sale recorded. ${data.po_created ? 'PO #'+data.po_created+' created!' : ''}`, 'success');
+      // Refresh page after a moment to show updated tables
+      setTimeout(() => location.reload(), 2200);
+    }
+  } catch(err) {
+    result.innerHTML = `<div class="alert alert-danger">Network error</div>`;
+    flash('Network error', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '💸 Record Sale';
+  }
+});
+
+// ── Advance PO Status ──────────────────────────────────────
+async function advanceStatus(poId, newStatus) {
+  const res = await fetch(`/purchase-orders/${poId}/status`, {
+    method: 'PATCH',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({status: newStatus}),
+  });
+  const data = await res.json();
+  if (res.ok) {
+    flash(`PO #${poId} → ${newStatus}`, 'success');
+    setTimeout(() => location.reload(), 1500);
+  } else {
+    flash(data.detail, 'error');
+  }
+}
+</script>
+{% endblock %}
