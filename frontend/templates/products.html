@@ -120,10 +120,17 @@ document.getElementById('productForm').addEventListener('submit', async e => {
   e.preventDefault();
   const fd = new FormData(e.target);
   const payload = Object.fromEntries(fd);
-  payload.unit_price    = parseFloat(payload.unit_price)    || 1.0;
-  payload.reorder_level = parseInt(payload.reorder_level)   || 20;
-  payload.reorder_quantity = parseInt(payload.reorder_quantity) || 50;
-  if (payload.category_id === '') delete payload.category_id;
+  const unitPrice = parseFloat(payload.unit_price);
+  const reorderLevel = parseInt(payload.reorder_level, 10);
+  const reorderQuantity = parseInt(payload.reorder_quantity, 10);
+  payload.unit_price = Number.isNaN(unitPrice) ? 1.0 : unitPrice;
+  payload.reorder_level = Number.isNaN(reorderLevel) ? 20 : reorderLevel;
+  payload.reorder_quantity = Number.isNaN(reorderQuantity) ? 50 : reorderQuantity;
+  if (payload.category_id === '') {
+    delete payload.category_id;
+  } else {
+    payload.category_id = parseInt(payload.category_id, 10);
+  }
 
   const res = await fetch('/products', {
     method: 'POST',

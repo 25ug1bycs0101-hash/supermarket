@@ -58,7 +58,7 @@ SELECT
             CASE WHEN po.status = 'RECEIVED'
                       AND po.received_at IS NOT NULL
                       AND po.expected_date IS NOT NULL
-                      AND po.received_at <= po.expected_date
+                      AND date(po.received_at) <= po.expected_date
                  THEN 1 ELSE 0 END
         ) / NULLIF(
             SUM(CASE WHEN po.status = 'RECEIVED' THEN 1 ELSE 0 END), 0
