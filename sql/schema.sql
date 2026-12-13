@@ -1,5 +1,5 @@
 -- =============================================================
--- Automated Inventory Reorder System — SQLite Schema (9 Tables)
+-- Automated Inventory Reorder System — SQLite Schema (10 Tables)
 -- =============================================================
 
 -- 1. Product categories (e.g., Beverages, Snacks, Dairy)
@@ -8,21 +8,7 @@ CREATE TABLE IF NOT EXISTS category (
     name        TEXT    NOT NULL UNIQUE
 );
 
--- 2. Supermarket products and reorder thresholds
-CREATE TABLE IF NOT EXISTS product (
-    product_id       INTEGER PRIMARY KEY AUTOINCREMENT,
-    sku              TEXT    NOT NULL UNIQUE,
-    name             TEXT    NOT NULL,
-    category_id      INTEGER REFERENCES category(category_id) ON DELETE SET NULL,
-    unit_price       REAL    NOT NULL CHECK (unit_price > 0),
-    reorder_level    INTEGER NOT NULL DEFAULT 20 CHECK (reorder_level >= 0),
-    reorder_quantity INTEGER NOT NULL DEFAULT 50 CHECK (reorder_quantity > 0),
-    is_active        INTEGER NOT NULL DEFAULT 1  CHECK (is_active IN (0, 1))
-);
-
-CREATE INDEX IF NOT EXISTS idx_product_sku ON product(sku);
-
--- 3. External suppliers with lead times and reliability scores (0 to 10)
+-- 2. External suppliers with lead times and reliability scores (0 to 10)
 CREATE TABLE IF NOT EXISTS supplier (
     supplier_id       INTEGER PRIMARY KEY AUTOINCREMENT,
     name              TEXT    NOT NULL,
@@ -31,6 +17,21 @@ CREATE TABLE IF NOT EXISTS supplier (
     lead_time_days    INTEGER NOT NULL DEFAULT 7   CHECK (lead_time_days >= 0),
     reliability_score REAL    NOT NULL DEFAULT 5.0 CHECK (reliability_score >= 0 AND reliability_score <= 10)
 );
+
+-- 3. Supermarket products, pricing, primary supplier, and reorder thresholds
+CREATE TABLE IF NOT EXISTS product (
+    product_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    sku              TEXT    NOT NULL UNIQUE,
+    name             TEXT    NOT NULL,
+    category_id      INTEGER REFERENCES category(category_id) ON DELETE SET NULL,
+    unit_price       REAL    NOT NULL CHECK (unit_price > 0),
+    reorder_level    INTEGER NOT NULL DEFAULT 20 CHECK (reorder_level >= 0),
+    reorder_quantity INTEGER NOT NULL DEFAULT 50 CHECK (reorder_quantity > 0),
+    supplier_id      INTEGER REFERENCES supplier(supplier_id) ON DELETE SET NULL,
+    is_active        INTEGER NOT NULL DEFAULT 1  CHECK (is_active IN (0, 1))
+);
+
+CREATE INDEX IF NOT EXISTS idx_product_sku ON product(sku);
 
 -- 4. Many-to-many link between products and suppliers with unit cost
 CREATE TABLE IF NOT EXISTS product_supplier (
@@ -85,13 +86,23 @@ CREATE TABLE IF NOT EXISTS po_item (
 
 CREATE INDEX IF NOT EXISTS idx_po_item_product ON po_item(product_id);
 
--- 9. Trigger-driven audit log for product, stock, and purchase_order changes
+-- 9. Trigger-driven audit log for product, stock, purchase_order, auth, and product delete/deactivate changes
 CREATE TABLE IF NOT EXISTS audit_log (
     log_id     INTEGER PRIMARY KEY AUTOINCREMENT,
     table_name TEXT    NOT NULL,
     record_id  INTEGER NOT NULL,
-    action     TEXT    NOT NULL CHECK (action IN ('INSERT', 'UPDATE', 'DELETE')),
+    action     TEXT    NOT NULL CHECK (action IN ('INSERT', 'UPDATE', 'DELETE', 'USER_SIGNUP', 'ADMIN_SIGNUP', 'FAILED_ADMIN_SIGNUP', 'PRODUCT_DELETED', 'PRODUCT_DEACTIVATED')),
     old_value  TEXT,
     new_value  TEXT,
+    changed_by TEXT    NOT NULL DEFAULT 'system',
     changed_at TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 10. System users for login authentication and role-based access control
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT    NOT NULL UNIQUE,
+    password_hash TEXT    NOT NULL,
+    role          TEXT    NOT NULL CHECK (role IN ('USER', 'ADMIN')),
+    created_at    TEXT    NOT NULL DEFAULT (date('now'))
 );

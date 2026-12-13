@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% set active = "users" %}
+
+{% block title %}User Management — Inventory Reorder System{% endblock %}
+{% block page_title %}User Management{% endblock %}
+{% block page_badge %}{{ users|length }} users{% endblock %}
+
+{% block content %}
+
+<div class="card">
+  <div class="card-header">
+    <h3>➕ Add New User</h3>
+    <button class="btn btn-primary btn-sm" onclick="toggleUserForm()">Toggle Form</button>
+  </div>
+  <div class="card-body" id="addUserForm">
+    <form id="userCreateForm" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:1rem;align-items:end">
+      <div class="form-group">
+        <label for="new_username">Username</label>
+        <input id="new_username" type="text" name="username" placeholder="e.g. cashier2" required/>
+      </div>
+      <div class="form-group">
+        <label for="new_password">Password</label>
+        <input id="new_password" type="password" name="password" minlength="3" placeholder="Minimum 3 chars" required/>
+      </div>
+      <div class="form-group">
+        <label for="new_role">Role</label>
+        <select id="new_role" name="role">
+          <option value="USER">USER</option>
+          <option value="ADMIN">ADMIN</option>
+        </select>
+      </div>
+      <div style="grid-column:1/-1">
+        <button type="submit" class="btn btn-primary">Save User</button>
+      </div>
+    </form>
+    <div id="userAddResult" style="margin-top:1rem"></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h3>👥 Users</h3>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Username</th>
+          <th>Role</th>
+          <th>Created</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td class="text-muted">{{ u.id }}</td>
+          <td>
+            <strong>{{ u.username }}</strong>
+            {% if u.id == current_user.id %}
+            <span class="badge badge-auto" style="margin-left:.35rem">YOU</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge {% if u.role == 'ADMIN' %}badge-admin{% else %}badge-user{% endif %}">
+              {{ u.role }}
+            </span>
+          </td>
+          <td class="text-muted">{{ u.created_at }}</td>
+          <td>
+            <div style="display:flex;gap:.4rem;flex-wrap:wrap">
+              <button class="btn btn-secondary btn-sm"
+                      onclick='openEditUser({{ u.id }}, {{ u.username|tojson }}, {{ u.role|tojson }})'>
+                ✏️ Edit
+              </button>
+              <button class="btn btn-danger btn-sm"
+                      {% if u.id == current_user.id %}disabled title="You cannot delete your own account"{% endif %}
+                      onclick='deleteUser({{ u.id }}, {{ u.username|tojson }})'>
+                🗑️ Delete
+              </button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div id="editUserModal" class="modal-backdrop">
+  <div class="modal-card">
+    <div class="card-header">
+      <h3>✏️ Edit User</h3>
+      <button class="btn btn-sm" style="background:none;color:var(--text-muted)" onclick="closeEditUser()">✕</button>
+    </div>
+    <div class="card-body">
+      <form id="userEditForm">
+        <input type="hidden" id="edit_user_id"/>
+        <div class="form-group">
+          <label for="edit_username">Username</label>
+          <input id="edit_username" type="text" required/>
+        </div>
+        <div class="form-group">
+          <label for="edit_role">Role</label>
+          <select id="edit_role">
+            <option value="USER">USER</option>
+            <option value="ADMIN">ADMIN</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="edit_password">New Password <span class="text-muted">(leave blank to keep current)</span></label>
+          <input id="edit_password" type="password" placeholder="Optional new password"/>
+        </div>
+        <div id="userEditResult"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="closeEditUser()">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">Update User</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleUserForm() {
+  const f = document.getElementById('addUserForm');
+  f.style.display = f.style.display === 'none' ? 'block' : 'none';
+}
+
+document.getElementById('userCreateForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const payload = {
+    username: document.getElementById('new_username').value.trim(),
+    password: document.getElementById('new_password').value,
+    role:     document.getElementById('new_role').value,
+  };
+  const res = await fetch('/users', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  const result = document.getElementById('userAddResult');
+  if (res.ok) {
+    result.innerHTML = `<div class="alert alert-success">✅ User ${data.username} (${data.role}) created.</div>`;
+    flash(`User ${data.username} added`, 'success');
+    setTimeout(() => location.reload(), 1000);
+  } else {
+    result.innerHTML = `<div class="alert alert-danger">❌ ${data.detail}</div>`;
+    flash(data.detail, 'error');
+  }
+});
+
+function openEditUser(id, username, role) {
+  document.getElementById('edit_user_id').value = id;
+  document.getElementById('edit_username').value = username;
+  document.getElementById('edit_role').value = role;
+  document.getElementById('edit_password').value = '';
+  document.getElementById('userEditResult').innerHTML = '';
+  document.getElementById('editUserModal').classList.add('open');
+}
+
+function closeEditUser() {
+  document.getElementById('editUserModal').classList.remove('open');
+}
+
+document.getElementById('userEditForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const userId = document.getElementById('edit_user_id').value;
+  const payload = {
+    username: document.getElementById('edit_username').value.trim(),
+    role:     document.getElementById('edit_role').value,
+    password: document.getElementById('edit_password').value || null,
+  };
+  const res = await fetch(`/users/${userId}`, {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  const result = document.getElementById('userEditResult');
+  if (res.ok) {
+    flash(`User ${data.username} updated`, 'success');
+    setTimeout(() => location.reload(), 900);
+  } else {
+    result.innerHTML = `<div class="alert alert-danger">❌ ${data.detail}</div>`;
+    flash(data.detail, 'error');
+  }
+});
+
+async function deleteUser(userId, username) {
+  if (!confirm(`Delete user '${username}'?`)) return;
+  const res = await fetch(`/users/${userId}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (res.ok) {
+    flash(`User ${username} deleted`, 'success');
+    setTimeout(() => location.reload(), 900);
+  } else {
+    flash(data.detail, 'error');
+  }
+}
+</script>
+{% endblock %}

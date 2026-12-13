@@ -1,6 +1,6 @@
 # Automated Inventory Reorder System
 
-A warehouse/store system that watches stock levels and automatically raises purchase orders to the right supplier, in the right quantity, when an item runs low.
+A warehouse/store system that watches stock levels and automatically raises purchase orders to the right supplier, in the right quantity, when an item runs low. Includes session-based authentication with role selection (`USER` / `ADMIN`), role-based access control, user management, product delete/deactivate, and audit logging.
 
 **Stack:** Python 3.11+ · FastAPI · SQLite (`sqlite3`) · Jinja2
 
@@ -19,18 +19,41 @@ python init_db.py --seed
 uvicorn app.main:app --reload
 ```
 
-No external database server or `.env` database settings are required—everything runs on the local `inventory.db` SQLite file.
-
-Open **http://localhost:8000** → Dashboard (UI)  
+Open **http://localhost:8000** → Home Page (with **Login** and **Sign Up** buttons)  
+Open **http://localhost:8000/login** → Sign In Page (with **User** / **Admin** role selector)  
+Open **http://localhost:8000/signup** → Self-Registration Page (create a **User** account or an **Admin** account with the Admin Secret Code)  
 Open **http://localhost:8000/docs** → Auto-generated API docs
 
-### Resetting the database
+### Self-Registration (Sign Up) & Role Selection
+1. Click **Sign Up** on the Home page or **New user? Sign Up** on the Login page (or visit `/signup`).
+2. Select **User** or **Admin** above the form fields (default: **User**):
+   - **User:** Creates a standard `USER` account and logs `USER_SIGNUP` in `audit_log`.
+   - **Admin:** Reveals the **Admin Secret Code** field and creates an `ADMIN` account only if the code matches `ADMIN_SECRET_CODE` configured in `.env` (default demo value: `ADMIN123`, configurable in `.env` or `app/config.py`). Failed code attempts are blocked with `"Invalid admin code"` and logged as `FAILED_ADMIN_SIGNUP`.
+3. On `/login`, choose the matching **User** or **Admin** role along with username and password (both password and selected role must match the account).
+
+### Default Login Credentials
+
+| Username | Password | Role | Login Role Selector | Access |
+|---|---|---|---|---|
+| `admin` | `admin123` | `ADMIN` | **Admin** | Full access (Users, Products CRUD, Delete Products, Sales, POs, Reports) |
+| `manager1` | `manager123` | `ADMIN` | **Admin** | Full access (Users, Products CRUD, Delete Products, Sales, POs, Reports) |
+| `cashier1` | `cashier123` | `USER` | **User** | Dashboard, Sales, View Products, Update Stock, View POs & Reports |
+
+Passwords are stored as salted PBKDF2-SHA256 hashes in the `users` table (`hashlib.pbkdf2_hmac`)—never in plain text.
+
+### Upgrading an existing database (without losing data)
+
+```bash
+python init_db.py --migrate
+```
+
+Or rebuild from scratch:
 
 ```bash
 python init_db.py --fresh --seed
 ```
 
-`--fresh` deletes `inventory.db` before rebuilding it from `sql/`.
+**Admin Secret Code location:** Set `ADMIN_SECRET_CODE` inside `.env` at the project root (default: `ADMIN123`; fallback config in `app/config.py`). Change `ADMIN_SECRET_CODE` in `.env` before deploying.
 
 ---
 
@@ -39,28 +62,39 @@ python init_db.py --fresh --seed
 ```text
 .
 ├── sql/
-│   ├── schema.sql       ← 9 SQLite tables, FOREIGN KEYs, and CHECK constraints
-│   ├── triggers.sql     ← audit triggers + negative-stock guard (RAISE ABORT)
-│   ├── views.sql        ← 4 simple SQL reporting views
-│   ├── seed.sql         ← sample categories, products, suppliers, stock, and sales
-│   └── queries.sql      ← numbered viva cheat sheet with 1-line explanations
+│   ├── schema.sql                  ← 10 SQLite tables (including users)
+│   ├── migration_auth_products.sql ← Safe SQL migration for users, supplier_id, changed_by
+│   ├── migration_signup.sql        ← Safe SQL migration adding USER_SIGNUP to audit_log CHECK
+│   ├── migration_delete_products.sql ← Safe SQL migration adding PRODUCT_DELETED/DEACTIVATED actions
+│   ├── migration_role_selection.sql  ← Safe SQL migration renaming STAFF -> USER & adding ADMIN_SIGNUP audit
+│   ├── triggers.sql                ← Audit triggers + negative-stock guard (RAISE ABORT)
+│   ├── views.sql                   ← 4 simple SQL reporting views
+│   ├── seed.sql                    ← Sample categories, products, suppliers, sales, users
+│   └── queries.sql                 ← Numbered viva cheat sheet with 1-line explanations
 ├── app/
-│   ├── main.py          ← FastAPI app, API routers, and Jinja2 UI pages
-│   ├── db.py            ← sqlite3 connection helper (PRAGMA foreign_keys = ON, Row)
+│   ├── main.py                     ← FastAPI app, protected UI pages, and auth redirect handler
+│   ├── auth.py                     ← PBKDF2 password hashing, signed cookies, RBAC dependencies
+│   ├── config.py                   ← Reads ADMIN_SECRET_CODE from .env / environment (default ADMIN123)
+│   ├── db.py                       ← sqlite3 connection helper (PRAGMA foreign_keys = ON, Row)
 │   ├── services/
-│   │   └── inventory.py ← business logic (record_sale, check_and_reorder, receive_po)
+│   │   └── inventory.py            ← Reorder engine + product CRUD + audit tagging
 │   └── routes/
-│       ├── products.py  ← GET/POST /products, GET /stock
-│       ├── sales.py     ← POST /sales
-│       ├── orders.py    ← GET/PATCH /purchase-orders
-│       └── reports.py   ← GET /reports/*, /audit-log
+│       ├── auth.py                 ← GET/POST /login, /signup, /logout (role selector + admin code)
+│       ├── users.py                ← ADMIN-only GET/POST/PUT/DELETE /users
+│       ├── products.py             ← Product CRUD, deactivate, stock update, search/filter
+│       ├── sales.py                ← POST /sales
+│       ├── orders.py               ← GET/PATCH /purchase-orders
+│       └── reports.py              ← GET /reports/*, /audit-log
 ├── frontend/
-│   ├── templates/       ← Jinja2 UI pages served by FastAPI
+│   ├── templates/                  ← home, login, signup, dashboard, products, delete_products, orders, reports, users
 │   └── static/
-│       └── style.css    ← UI stylesheet served at /static/style.css
+│       └── style.css               ← Dark-mode UI stylesheet
 ├── tests/
-│   └── test_reorder.py  ← 5 pytest cases using a temporary SQLite file
-├── init_db.py           ← create and initialise inventory.db
+│   ├── test_reorder.py             ← 5 core reorder & trigger tests
+│   ├── test_auth_and_products.py   ← Auth, RBAC, user management & product CRUD tests
+│   ├── test_signup.py              ← Role selector login/signup, admin secret code, audit & RBAC tests
+│   └── test_delete_products.py     ← Admin Delete Products tab, PO block, deactivate & audit tests
+├── init_db.py                      ← Create, migrate, and seed inventory.db
 ├── requirements.txt
 └── README.md
 ```
@@ -71,167 +105,38 @@ python init_db.py --fresh --seed
 
 | Table | Purpose |
 |---|---|
-| `category` | Product categories (Beverages, Snacks, …) |
-| `product` | Catalogue: SKU, price (`REAL`), reorder thresholds |
+| `users` | Login accounts (`id`, `username`, `password_hash`, `role`, `created_at`) |
+| `category` | Product categories (`Beverages`, `Snacks`, …) |
+| `product` | Catalogue: SKU, name, `unit_price`, reorder thresholds, primary `supplier_id` FK |
 | `supplier` | Vendor details, lead time, reliability score |
 | `product_supplier` | Many-to-many: which supplier sells which product at what cost |
 | `stock` | Current on-hand quantity per product (one row, updated in place) |
-| `stock_transaction` | Ledger: SALE, RETURN, DELIVERY, ADJUSTMENT |
+| `stock_transaction` | Ledger: `SALE`, `RETURN`, `DELIVERY`, `ADJUSTMENT` |
 | `purchase_order` | PO header: supplier, status, dates |
 | `po_item` | PO line items: product, qty, unit cost |
-| `audit_log` | Trigger-driven change history for `product`, `stock`, `purchase_order` |
-
-`app/db.py` executes `PRAGMA foreign_keys = ON` on every SQLite connection.
+| `audit_log` | Trigger-driven change history (`changed_by`, `old_value`, `new_value`, `changed_at`) |
 
 ---
 
-## 5-Step Reorder Flow
+## Role-Based Access & API Reference
 
-```text
-1. POST /sales  {product_id, qty}
-        │
-        ▼
-2. stock.quantity_on_hand -= qty  (atomic WHERE quantity_on_hand >= qty)
-   (rejected if qty > on_hand; rolled back on any error)
-        │
-        ▼
-3. Check: quantity_on_hand <= product.reorder_level ?
-        │  No → done
-        │  Yes ↓
-4. Duplicate guard: open PO (PENDING/SENT) already exists?
-        │  Yes → skip (no double-order)
-        │  No  ↓
-5. Select supplier  (CHEAPEST | FASTEST | MOST_RELIABLE)
-   Calculate qty in Python (math.ceil):
-     ceil(avg_daily_30d * lead_time_days) + ceil(avg_daily_30d * 7) - quantity_on_hand
-   Create purchase_order + po_item  (status = PENDING)
-   Log simulated email to supplier
-```
-
----
-
-## ER Diagram
-
-```mermaid
-erDiagram
-    category {
-        int category_id PK
-        text name
-    }
-    product {
-        int product_id PK
-        text sku
-        text name
-        int category_id FK
-        real unit_price
-        int reorder_level
-        int reorder_quantity
-        int is_active
-    }
-    supplier {
-        int supplier_id PK
-        text name
-        text contact_email
-        text contact_phone
-        int lead_time_days
-        real reliability_score
-    }
-    product_supplier {
-        int product_id FK
-        int supplier_id FK
-        real unit_cost
-        int is_preferred
-    }
-    stock {
-        int product_id PK_FK
-        int quantity_on_hand
-        text last_updated
-    }
-    stock_transaction {
-        int txn_id PK
-        int product_id FK
-        text txn_type
-        int quantity
-        int reference_id
-        text created_at
-    }
-    purchase_order {
-        int po_id PK
-        int supplier_id FK
-        text status
-        text created_at
-        text expected_date
-        text received_at
-        int is_auto_generated
-    }
-    po_item {
-        int po_item_id PK
-        int po_id FK
-        int product_id FK
-        int quantity
-        real unit_cost
-    }
-    audit_log {
-        int log_id PK
-        text table_name
-        int record_id
-        text action
-        text old_value
-        text new_value
-        text changed_at
-    }
-
-    category        ||--o{ product         : "has"
-    product         ||--o{ product_supplier : "sold via"
-    supplier        ||--o{ product_supplier : "supplies"
-    product         ||--||  stock           : "tracked in"
-    product         ||--o{ stock_transaction: "logged in"
-    supplier        ||--o{ purchase_order   : "fulfils"
-    purchase_order  ||--o{ po_item          : "contains"
-    product         ||--o{ po_item          : "ordered in"
-```
-
----
-
-## API Reference
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/products` | List all active products with stock |
-| POST | `/products` | Create a new product |
-| GET | `/stock` | Stock levels for all products |
-| POST | `/sales` | Record a sale → triggers reorder flow |
-| GET | `/purchase-orders` | List all POs (filter by `?status=PENDING`) |
-| GET | `/purchase-orders/{id}` | Single PO with line items |
-| PATCH | `/purchase-orders/{id}/status` | Advance PO status |
-| GET | `/reports/low-stock` | Products at/below reorder level |
-| GET | `/reports/fast-slow` | Units sold last 30 days, ranked |
-| GET | `/reports/supplier-performance` | PO stats per supplier |
-| GET | `/reports/monthly-summary` | PO value/count per month |
-| GET | `/audit-log` | Change history (filter by `?table_name=`) |
-
-Full interactive docs at **http://localhost:8000/docs**.
-
----
-
-## Supplier Selection Strategies
-
-Pass `strategy` in the `POST /sales` body:
-
-| Strategy | Rule |
-|---|---|
-| `CHEAPEST` (default) | Lowest `unit_cost` in `product_supplier` |
-| `FASTEST` | Lowest `lead_time_days` in `supplier` |
-| `MOST_RELIABLE` | Highest `reliability_score` in `supplier` |
-
----
-
-## Smart Order Quantity
-
-```python
-order_qty = math.ceil(avg_daily_30d * lead_time_days) + math.ceil(avg_daily_30d * 7) - quantity_on_hand
-# Fallback with no sales history: product.reorder_quantity. Minimum: 1 unit.
-```
+| Method | Endpoint | Allowed Roles | Description |
+|---|---|---|---|
+| GET | `/` | Public | Home page (redirects to `/dashboard` if signed in) |
+| GET/POST | `/login`, `/logout` | Public | Sign-in form (`User` / `Admin` role verification) and session cookie management |
+| GET/POST | `/signup` | Public | Self-registration page (`USER` normal signup or `ADMIN` with `ADMIN_SECRET_CODE`; rate-limited to 5 attempts per 10 min per IP) |
+| GET | `/ui/users` | `ADMIN` | User Management page |
+| GET/POST/PUT/DELETE | `/users` | `ADMIN` | List, create, edit, delete users (blocks self-delete) |
+| GET | `/products`, `/stock` | `ADMIN`, `USER` | List products (supports `?search=` and `?category_id=`) |
+| POST | `/products` | `ADMIN` | Create product + opening stock + supplier link |
+| PUT | `/products/{id}` | `ADMIN` | Edit product fields and stock + auto-reorder check |
+| PATCH | `/products/{id}/stock` | `ADMIN`, `USER` | Update stock quantity only + auto-reorder check |
+| GET | `/ui/products/delete` | `ADMIN` | Delete Products management page (supports single/bulk delete and safe deactivation when PO history exists) |
+| PATCH/POST | `/products/{id}/deactivate` | `ADMIN` | Deactivate a product (`is_active = 0`) preserving purchase orders & reports |
+| DELETE | `/products/{id}` | `ADMIN` | Delete product (blocked if referenced in POs, offers deactivation) |
+| POST | `/sales` | `ADMIN`, `USER` | Record sale → 5-step reorder flow |
+| GET/PATCH | `/purchase-orders` | `ADMIN`, `USER` | View/advance purchase orders |
+| GET | `/reports/*`, `/audit-log` | `ADMIN`, `USER` | Reporting views and trigger audit log |
 
 ---
 
@@ -239,13 +144,4 @@ order_qty = math.ceil(avg_daily_30d * lead_time_days) + math.ceil(avg_daily_30d 
 
 ```bash
 python -m pytest tests/ -v
-```
-
-Expected output:
-```text
-tests/test_reorder.py::test_a_sale_creates_exactly_one_po      PASSED
-tests/test_reorder.py::test_b_no_duplicate_po_on_second_sale   PASSED
-tests/test_reorder.py::test_c_receiving_po_restores_stock      PASSED
-tests/test_reorder.py::test_d_audit_log_populated              PASSED
-tests/test_reorder.py::test_e_sale_exceeding_stock_is_rejected PASSED
 ```

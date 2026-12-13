@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+{% set active = "delete-products" %}
+
+{% block title %}Delete Products — Inventory Reorder System{% endblock %}
+{% block page_title %}Delete Products{% endblock %}
+{% block page_badge %}{{ products|length }} products{% endblock %}
+
+{% block content %}
+
+{% if msg %}
+<div id="deleteSuccessBanner" class="alert alert-success">✅ {{ msg }}</div>
+{% endif %}
+
+<div id="deleteActionBanner" style="display:none"></div>
+
+<div class="card">
+  <div class="card-header">
+    <h3>🗑️ Remove Products</h3>
+    <div class="filter-bar">
+      <input type="text" id="search" placeholder="Search by product name…"/>
+      <select id="categoryFilter">
+        <option value="">All Categories</option>
+        {% for cat in categories %}
+        <option value="{{ cat.category_id }}">{{ cat.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="button" id="deleteSelectedBtn" class="btn btn-danger btn-sm" disabled onclick="openBulkDeleteModal()">
+        🗑️ Delete Selected
+      </button>
+    </div>
+  </div>
+
+  {% if products %}
+  <div class="table-wrap">
+    <table id="deleteProdTable">
+      <thead>
+        <tr>
+          <th style="width:42px;text-align:center">
+            <input type="checkbox" id="selectAll" class="row-check-input" title="Select all visible products"/>
+          </th>
+          <th>ID</th>
+          <th>Product Name</th>
+          <th>Category</th>
+          <th>Price</th>
+          <th>Stock</th>
+          <th>Supplier</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in products %}
+        <tr data-name="{{ p.name|lower }}"
+            data-sku="{{ p.sku|lower }}"
+            data-category="{{ p.category_id if p.category_id is not none else '' }}">
+          <td style="text-align:center">
+            <input type="checkbox"
+                   class="row-check row-check-input"
+                   value="{{ p.product_id }}"
+                   data-name="{{ p.name }}"
+                   aria-label="Select {{ p.name }}"/>
+          </td>
+          <td class="text-muted">{{ p.product_id }}</td>
+          <td>
+            <strong>{{ p.name }}</strong>
+            <div class="text-muted mono" style="font-size:.75rem">{{ p.sku }}</div>
+          </td>
+          <td><small class="text-muted">{{ p.category or '—' }}</small></td>
+          <td>${{ '%.2f'|format(p.unit_price) }}</td>
+          <td>{{ p.quantity_on_hand if p.quantity_on_hand is not none else 0 }}</td>
+          <td><small class="text-muted">{{ p.supplier_name or '—' }}</small></td>
+          <td>
+            <button type="button"
+                    class="btn btn-danger btn-sm"
+                    onclick='openDeleteModal({{ p.product_id }}, {{ p.name|tojson }})'>
+              🗑️ Delete
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <span class="icon">📦</span>
+    No active products found.
+  </div>
+  {% endif %}
+</div>
+
+<div id="confirmDeleteModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+  <div class="modal-card">
+    <div class="card-header">
+      <h3 id="deleteModalTitle">🗑️ Confirm Product Deletion</h3>
+      <button type="button" class="btn btn-sm" style="background:none;color:var(--text-muted)" onclick="closeDeleteModal()">✕</button>
+    </div>
+    <div class="card-body">
+      <p id="deleteModalPrompt" style="font-size:.92rem;line-height:1.5;margin-bottom:1rem"></p>
+
+      <div id="deleteModalBlockedBox" class="alert alert-danger" style="display:none;margin-bottom:1rem">
+        <div id="deleteModalBlockedMsg" style="font-weight:600;margin-bottom:.35rem"></div>
+        <div class="text-muted" style="font-size:.82rem">
+          Deactivating hides the product from Products &amp; Stock and auto-reorder while preserving existing purchase orders and reports.
+        </div>
+      </div>
+
+      <div id="deleteModalErrorBox" class="alert alert-danger" style="display:none;margin-bottom:1rem"></div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeDeleteModal()">Cancel</button>
+        <button type="button" id="confirmDeleteBtn" class="btn btn-danger btn-sm" onclick="confirmDeleteAction()">Delete</button>
+        <button type="button" id="confirmDeactivateBtn" class="btn btn-warning btn-sm" style="display:none" onclick="confirmDeactivateAction()">Deactivate</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let pendingTargets = [];
+let blockedTargets = [];
+
+function applyFilters() {
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const cat = document.getElementById('categoryFilter').value;
+  document.querySelectorAll('#deleteProdTable tbody tr').forEach(row => {
+    const matchesSearch = !q || row.dataset.name.includes(q) || row.dataset.sku.includes(q);
+    const matchesCat = !cat || row.dataset.category === cat;
+    row.style.display = (matchesSearch && matchesCat) ? '' : 'none';
+  });
+  updateSelectionState();
+}
+
+function updateSelectionState() {
+  const checked = Array.from(document.querySelectorAll('.row-check:checked'));
+  const btn = document.getElementById('deleteSelectedBtn');
+  if (btn) {
+    btn.disabled = checked.length === 0;
+    btn.textContent = checked.length > 0 ? `🗑️ Delete Selected (${checked.length})` : '🗑️ Delete Selected';
+  }
+  const selectAll = document.getElementById('selectAll');
+  const visibleChecks = Array.from(document.querySelectorAll('#deleteProdTable tbody tr'))
+    .filter(row => row.style.display !== 'none')
+    .map(row => row.querySelector('.row-check'))
+    .filter(Boolean);
+  if (selectAll) {
+    selectAll.checked = visibleChecks.length > 0 && visibleChecks.every(cb => cb.checked);
+  }
+}
+
+document.getElementById('search').addEventListener('input', applyFilters);
+document.getElementById('categoryFilter').addEventListener('change', applyFilters);
+
+const selectAllBox = document.getElementById('selectAll');
+if (selectAllBox) {
+  selectAllBox.addEventListener('change', () => {
+    const check = selectAllBox.checked;
+    document.querySelectorAll('#deleteProdTable tbody tr').forEach(row => {
+      if (row.style.display !== 'none') {
+        const cb = row.querySelector('.row-check');
+        if (cb) cb.checked = check;
+      }
+    });
+    updateSelectionState();
+  });
+}
+
+document.querySelectorAll('.row-check').forEach(cb => {
+  cb.addEventListener('change', updateSelectionState);
+});
+
+function resetModalState() {
+  document.getElementById('deleteModalBlockedBox').style.display = 'none';
+  document.getElementById('deleteModalBlockedMsg').textContent = '';
+  document.getElementById('deleteModalErrorBox').style.display = 'none';
+  document.getElementById('deleteModalErrorBox').textContent = '';
+  const delBtn = document.getElementById('confirmDeleteBtn');
+  const deactBtn = document.getElementById('confirmDeactivateBtn');
+  delBtn.style.display = 'inline-flex';
+  delBtn.disabled = false;
+  delBtn.textContent = 'Delete';
+  deactBtn.style.display = 'none';
+  deactBtn.disabled = false;
+  deactBtn.textContent = 'Deactivate';
+}
+
+function openDeleteModal(productId, name) {
+  pendingTargets = [{ id: productId, name }];
+  blockedTargets = [];
+  resetModalState();
+  document.getElementById('deleteModalTitle').textContent = '🗑️ Confirm Product Deletion';
+  document.getElementById('deleteModalPrompt').textContent =
+    `Are you sure you want to delete ${name}? This cannot be undone.`;
+  document.getElementById('confirmDeleteModal').classList.add('open');
+}
+
+function openBulkDeleteModal() {
+  const checked = Array.from(document.querySelectorAll('.row-check:checked'));
+  if (checked.length === 0) return;
+  pendingTargets = checked.map(cb => ({
+    id: parseInt(cb.value, 10),
+    name: cb.dataset.name,
+  }));
+  blockedTargets = [];
+  resetModalState();
+  document.getElementById('deleteModalTitle').textContent = '🗑️ Confirm Bulk Deletion';
+  if (pendingTargets.length === 1) {
+    document.getElementById('deleteModalPrompt').textContent =
+      `Are you sure you want to delete ${pendingTargets[0].name}? This cannot be undone.`;
+  } else {
+    document.getElementById('deleteModalPrompt').textContent =
+      `Are you sure you want to delete ${pendingTargets.length} selected products? This cannot be undone.`;
+  }
+  document.getElementById('confirmDeleteModal').classList.add('open');
+}
+
+function closeDeleteModal() {
+  document.getElementById('confirmDeleteModal').classList.remove('open');
+}
+
+async function confirmDeleteAction() {
+  if (pendingTargets.length === 0) return;
+  const delBtn = document.getElementById('confirmDeleteBtn');
+  const deactBtn = document.getElementById('confirmDeactivateBtn');
+  delBtn.disabled = true;
+  delBtn.textContent = 'Deleting…';
+
+  let deletedCount = 0;
+  blockedTargets = [];
+  let fatalError = null;
+
+  for (const item of pendingTargets) {
+    const res = await fetch(`/products/${item.id}`, { method: 'DELETE' });
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+
+    if (res.ok) {
+      deletedCount += 1;
+    } else if (res.status === 400 && data.can_deactivate) {
+      blockedTargets.push({
+        id: item.id,
+        name: item.name,
+        detail: data.detail || 'This product has purchase order history and cannot be deleted.',
+      });
+    } else {
+      fatalError = data.detail || 'Could not delete product.';
+    }
+  }
+
+  if (blockedTargets.length > 0) {
+    delBtn.style.display = 'none';
+    deactBtn.style.display = 'inline-flex';
+    deactBtn.textContent = blockedTargets.length === 1 ? 'Deactivate' : `Deactivate (${blockedTargets.length})`;
+
+    const names = blockedTargets.map(b => b.name).join(', ');
+    document.getElementById('deleteModalBlockedMsg').textContent =
+      blockedTargets.length === 1
+        ? `❌ ${blockedTargets[0].detail}`
+        : `❌ ${blockedTargets.length} product(s) (${names}) have purchase order history and cannot be deleted.`;
+    document.getElementById('deleteModalBlockedBox').style.display = 'block';
+
+    if (deletedCount > 0) {
+      flash(`${deletedCount} product(s) deleted; ${blockedTargets.length} blocked by PO history.`, 'error');
+    }
+    return;
+  }
+
+  if (fatalError) {
+    delBtn.disabled = false;
+    delBtn.textContent = 'Delete';
+    const errBox = document.getElementById('deleteModalErrorBox');
+    errBox.textContent = `❌ ${fatalError}`;
+    errBox.style.display = 'block';
+    return;
+  }
+
+  const msg = deletedCount > 1 ? 'Products deleted' : 'Product deleted';
+  window.location.href = `/ui/products/delete?msg=${encodeURIComponent(msg)}`;
+}
+
+async function confirmDeactivateAction() {
+  if (blockedTargets.length === 0) return;
+  const deactBtn = document.getElementById('confirmDeactivateBtn');
+  deactBtn.disabled = true;
+  deactBtn.textContent = 'Deactivating…';
+
+  for (const item of blockedTargets) {
+    const res = await fetch(`/products/${item.id}/deactivate`, { method: 'PATCH' });
+    if (!res.ok) {
+      let data = {};
+      try { data = await res.json(); } catch (_) {}
+      const errBox = document.getElementById('deleteModalErrorBox');
+      errBox.textContent = `❌ ${data.detail || 'Failed to deactivate product.'}`;
+      errBox.style.display = 'block';
+      deactBtn.disabled = false;
+      deactBtn.textContent = 'Deactivate';
+      return;
+    }
+  }
+
+  window.location.href = `/ui/products/delete?msg=${encodeURIComponent('Product deactivated')}`;
+}
+</script>
+{% endblock %}

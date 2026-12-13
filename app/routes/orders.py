@@ -1,15 +1,16 @@
 """
 app/routes/orders.py
-GET   /purchase-orders             — list all POs
-GET   /purchase-orders/{id}        — single PO with line items
-PATCH /purchase-orders/{id}/status — advance PO lifecycle
+GET   /purchase-orders             — list all POs (authenticated)
+GET   /purchase-orders/{id}        — single PO with line items (authenticated)
+PATCH /purchase-orders/{id}/status — advance PO lifecycle (authenticated)
 """
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.auth import require_user
 from app.db import get_db
 from app.services.inventory import update_po_status
 
@@ -21,7 +22,10 @@ class StatusUpdate(BaseModel):
 
 
 @router.get("/purchase-orders")
-def list_purchase_orders(status: Optional[str] = None):
+def list_purchase_orders(
+    status: Optional[str] = None,
+    current_user: dict = Depends(require_user),
+):
     """List purchase orders, optionally filtered by status."""
     with get_db() as conn:
         if status:
@@ -76,7 +80,7 @@ def list_purchase_orders(status: Optional[str] = None):
 
 
 @router.get("/purchase-orders/{po_id}")
-def get_purchase_order(po_id: int):
+def get_purchase_order(po_id: int, current_user: dict = Depends(require_user)):
     """Return a single purchase order along with its line items."""
     with get_db() as conn:
         po = conn.execute(
@@ -125,11 +129,20 @@ def get_purchase_order(po_id: int):
 
 
 @router.patch("/purchase-orders/{po_id}/status")
-def patch_po_status(po_id: int, body: StatusUpdate):
+def patch_po_status(
+    po_id: int,
+    body: StatusUpdate,
+    current_user: dict = Depends(require_user),
+):
     """Advance PO status (PENDING -> SENT | CANCELLED, SENT -> RECEIVED | CANCELLED)."""
     try:
         with get_db() as conn:
-            result = update_po_status(po_id, body.status.upper(), conn)
+            result = update_po_status(
+                po_id,
+                body.status.upper(),
+                conn,
+                changed_by=current_user["username"],
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return result

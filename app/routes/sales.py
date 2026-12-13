@@ -1,11 +1,12 @@
 """
 app/routes/sales.py
-POST /sales — record a sale and trigger the automated reorder flow
+POST /sales — record a sale and trigger the automated reorder flow (authenticated)
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.auth import require_user
 from app.db import get_db
 from app.services.inventory import SupplierStrategy, record_sale
 
@@ -19,11 +20,17 @@ class SaleRequest(BaseModel):
 
 
 @router.post("/sales")
-def make_sale(body: SaleRequest):
+def make_sale(body: SaleRequest, current_user: dict = Depends(require_user)):
     """Record a sale and automatically trigger a purchase order if stock falls low."""
     try:
         with get_db() as conn:
-            result = record_sale(body.product_id, body.qty, conn, body.strategy)
+            result = record_sale(
+                body.product_id,
+                body.qty,
+                conn,
+                body.strategy,
+                changed_by=current_user["username"],
+            )
     except ValueError as exc:
         detail = (
             "Insufficient stock: requested quantity exceeds available stock."

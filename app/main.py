@@ -1,5 +1,5 @@
 """
-app/main.py — FastAPI application entry point (SQLite + Jinja2).
+app/main.py — FastAPI application entry point (SQLite + Jinja2 + Auth).
 
 Run:
     uvicorn app.main:app --reload
@@ -7,14 +7,21 @@ Run:
 
 import logging
 from pathlib import Path
+from typing import Optional
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from app.auth import (
+    LoginRequiredRedirect,
+    get_optional_user,
+    require_admin,
+    require_user,
+)
 from app.db import get_db
-from app.routes import orders, products, reports, sales
+from app.routes import auth, orders, products, reports, sales, users
 
 logging.basicConfig(
     level=logging.INFO,
@@ -32,20 +39,37 @@ FRONTEND_DIR = BASE_DIR.parent / "frontend"
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=FRONTEND_DIR / "templates")
 
+
+@app.exception_handler(LoginRequiredRedirect)
+def redirect_to_login(request: Request, exc: LoginRequiredRedirect):
+    """Redirect unauthenticated browser requests to the login page."""
+    return RedirectResponse(url="/login", status_code=303)
+
+
+app.include_router(auth.router)
+app.include_router(users.router)
 app.include_router(products.router)
 app.include_router(sales.router)
 app.include_router(orders.router)
 app.include_router(reports.router)
 
 
-@app.get("/", response_class=RedirectResponse)
-def root():
-    """Redirect root URL to the dashboard page."""
-    return RedirectResponse(url="/dashboard")
+@app.get("/", response_class=HTMLResponse)
+def root(request: Request):
+    """Home page: redirect to /dashboard when signed in, else show Login entry page."""
+    current_user = get_optional_user(request)
+    if current_user is not None:
+        return RedirectResponse(url="/dashboard", status_code=303)
+    return templates.TemplateResponse(
+        request=request,
+        name="home.html",
+        context={"current_user": None},
+        media_type="text/html; charset=utf-8",
+    )
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
-def dashboard(request: Request):
+def dashboard(request: Request, current_user: dict = Depends(require_user)):
     """Render main dashboard with low-stock alerts, open POs, and quick-sale widget."""
     with get_db() as conn:
         low_stock = conn.execute(
@@ -93,6 +117,7 @@ def dashboard(request: Request):
         request=request,
         name="dashboard.html",
         context={
+            "current_user": current_user,
             "low_stock": [dict(r) for r in low_stock],
             "open_pos": [dict(r) for r in open_pos],
             "products": [dict(r) for r in products_list],
@@ -102,17 +127,20 @@ def dashboard(request: Request):
 
 
 @app.get("/ui/products", response_class=HTMLResponse)
-def ui_products(request: Request):
-    """Render product catalog, stock status bars, and new-product form."""
+def ui_products(request: Request, current_user: dict = Depends(require_user)):
+    """Render product catalog, search/category filter, and role-aware management tools."""
     with get_db() as conn:
         rows = conn.execute(
             """
-            -- List all active products with category name, stock, and low-stock flag
+            -- List all active products with category, supplier, stock, and low-stock flag
             SELECT
                 p.product_id,
                 p.sku,
                 p.name,
+                p.category_id,
                 c.name AS category,
+                p.supplier_id,
+                su.name AS supplier_name,
                 p.unit_price,
                 p.reorder_level,
                 p.reorder_quantity,
@@ -120,6 +148,7 @@ def ui_products(request: Request):
                 CASE WHEN s.quantity_on_hand <= p.reorder_level THEN 1 ELSE 0 END AS needs_reorder
             FROM product p
             LEFT JOIN category c ON c.category_id = p.category_id
+            LEFT JOIN supplier su ON su.supplier_id = p.supplier_id
             LEFT JOIN stock s    ON s.product_id = p.product_id
             WHERE p.is_active = 1
             ORDER BY needs_reorder DESC, p.name ASC;
@@ -128,9 +157,18 @@ def ui_products(request: Request):
 
         categories = conn.execute(
             """
-            -- List all categories for the Add Product dropdown
+            -- List all categories for dropdown filters and forms
             SELECT category_id, name
             FROM category
+            ORDER BY name ASC;
+            """
+        ).fetchall()
+
+        suppliers = conn.execute(
+            """
+            -- List all suppliers for the Add/Edit Product supplier dropdown
+            SELECT supplier_id, name
+            FROM supplier
             ORDER BY name ASC;
             """
         ).fetchall()
@@ -139,15 +177,71 @@ def ui_products(request: Request):
         request=request,
         name="products.html",
         context={
+            "current_user": current_user,
             "products": [dict(r) for r in rows],
             "categories": [dict(r) for r in categories],
+            "suppliers": [dict(r) for r in suppliers],
+        },
+        media_type="text/html; charset=utf-8",
+    )
+
+
+@app.get("/ui/products/delete", response_class=HTMLResponse)
+def ui_delete_products(
+    request: Request,
+    msg: Optional[str] = Query(None),
+    current_user: dict = Depends(require_admin),
+):
+    """Render Delete Products management page (ADMIN only)."""
+    allowed_msgs = {"Product deleted", "Products deleted", "Product deactivated"}
+    display_msg = msg if msg in allowed_msgs else None
+
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            -- List all active products for the Admin Delete Products page
+            SELECT
+                p.product_id,
+                p.sku,
+                p.name,
+                p.category_id,
+                c.name AS category,
+                su.name AS supplier_name,
+                p.unit_price,
+                s.quantity_on_hand
+            FROM product p
+            LEFT JOIN category c ON c.category_id = p.category_id
+            LEFT JOIN supplier su ON su.supplier_id = p.supplier_id
+            LEFT JOIN stock s    ON s.product_id = p.product_id
+            WHERE p.is_active = 1
+            ORDER BY p.product_id ASC;
+            """
+        ).fetchall()
+
+        categories = conn.execute(
+            """
+            -- List all categories for the category filter dropdown
+            SELECT category_id, name
+            FROM category
+            ORDER BY name ASC;
+            """
+        ).fetchall()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="delete_products.html",
+        context={
+            "current_user": current_user,
+            "products": [dict(r) for r in rows],
+            "categories": [dict(r) for r in categories],
+            "msg": display_msg,
         },
         media_type="text/html; charset=utf-8",
     )
 
 
 @app.get("/ui/orders", response_class=HTMLResponse)
-def ui_orders(request: Request):
+def ui_orders(request: Request, current_user: dict = Depends(require_user)):
     """Render purchase order lifecycle page."""
     with get_db() as conn:
         po_rows = conn.execute(
@@ -195,13 +289,13 @@ def ui_orders(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="orders.html",
-        context={"orders": orders_list},
+        context={"current_user": current_user, "orders": orders_list},
         media_type="text/html; charset=utf-8",
     )
 
 
 @app.get("/ui/reports", response_class=HTMLResponse)
-def ui_reports(request: Request):
+def ui_reports(request: Request, current_user: dict = Depends(require_user)):
     """Render the 4 reporting views plus the trigger-driven audit log."""
     with get_db() as conn:
         low_stock = conn.execute(
@@ -230,8 +324,8 @@ def ui_reports(request: Request):
         ).fetchall()
         audit = conn.execute(
             """
-            -- Load latest 50 trigger-generated audit log rows
-            SELECT log_id, table_name, record_id, action, old_value, new_value, changed_at
+            -- Load latest 50 trigger-generated audit log rows with user attribution
+            SELECT log_id, table_name, record_id, action, old_value, new_value, changed_by, changed_at
             FROM audit_log
             ORDER BY changed_at DESC, log_id DESC
             LIMIT 50;
@@ -242,11 +336,36 @@ def ui_reports(request: Request):
         request=request,
         name="reports.html",
         context={
+            "current_user": current_user,
             "low_stock": [dict(r) for r in low_stock],
             "movers": [dict(r) for r in movers],
             "suppliers": [dict(r) for r in suppliers],
             "monthly": [dict(r) for r in monthly],
             "audit": [dict(r) for r in audit],
+        },
+        media_type="text/html; charset=utf-8",
+    )
+
+
+@app.get("/ui/users", response_class=HTMLResponse)
+def ui_users(request: Request, current_user: dict = Depends(require_admin)):
+    """Render User Management page (ADMIN only)."""
+    with get_db() as conn:
+        user_rows = conn.execute(
+            """
+            -- List all system user accounts for ADMIN user management
+            SELECT id, username, role, created_at
+            FROM users
+            ORDER BY id ASC;
+            """
+        ).fetchall()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="users.html",
+        context={
+            "current_user": current_user,
+            "users": [dict(r) for r in user_rows],
         },
         media_type="text/html; charset=utf-8",
     )

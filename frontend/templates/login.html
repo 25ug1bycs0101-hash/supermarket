@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sign In — Inventory Reorder System</title>
+  <link rel="stylesheet" href="/static/style.css"/>
+</head>
+<body>
+  <main class="auth-page">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="hero-icon">📦</div>
+        <h1>Inventory Reorder System</h1>
+        <p class="auth-subtitle">Inventory Reorder System – Sign in to continue</p>
+      </div>
+
+      {% if msg %}
+      <div class="alert alert-success">✅ {{ msg }}</div>
+      {% endif %}
+
+      {% if error %}
+      <div class="alert alert-danger">❌ {{ error }}</div>
+      {% endif %}
+
+      <form id="login-form" method="post" action="/login">
+        <div class="form-group">
+          <label>Role</label>
+          <input type="hidden" id="login_role" name="role" value="{{ selected_role or 'USER' }}"/>
+          <div class="role-toggle" role="group" aria-label="Select Role">
+            <button type="button"
+                    class="role-btn {% if (selected_role or 'USER') == 'USER' %}active{% endif %}"
+                    data-role="USER">
+              👤 User
+            </button>
+            <button type="button"
+                    class="role-btn {% if selected_role == 'ADMIN' %}active{% endif %}"
+                    data-role="ADMIN">
+              🛡️ Admin
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="username">Username</label>
+          <input id="username" type="text" name="username" value="{{ username or '' }}" placeholder="cashier1 or admin" required autofocus/>
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input id="password" type="password" name="password" placeholder="••••••••" required/>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%">Login</button>
+      </form>
+
+      <div class="auth-hint">
+        <div>Roles: USER (sales and stock changes), ADMIN (full access)</div>
+        <div class="auth-link-row">
+          New user? <a href="/signup">Sign Up</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const roleInput = document.getElementById('login_role');
+      const buttons = document.querySelectorAll('.role-toggle .role-btn');
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          roleInput.value = btn.dataset.role;
+          buttons.forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -156,7 +156,7 @@
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>ID</th><th>Table</th><th>Record</th><th>Action</th><th>Old Value</th><th>New Value</th><th>Changed At</th></tr>
+          <tr><th>ID</th><th>Table</th><th>Record</th><th>Action</th><th>Changed By</th><th>Old Value</th><th>New Value</th><th>Changed At</th></tr>
         </thead>
         <tbody>
           {% for r in audit %}
@@ -165,10 +165,11 @@
             <td><span class="mono">{{ r.table_name }}</span></td>
             <td>{{ r.record_id }}</td>
             <td>
-              <span class="badge {% if r.action == 'INSERT' %}badge-ok{% elif r.action == 'UPDATE' %}badge-sent{% else %}badge-cancelled{% endif %}">
+              <span class="badge {% if r.action == 'INSERT' %}badge-ok{% elif r.action == 'UPDATE' %}badge-sent{% elif r.action == 'USER_SIGNUP' %}badge-user{% elif r.action == 'ADMIN_SIGNUP' %}badge-admin{% elif r.action == 'PRODUCT_DEACTIVATED' %}badge-pending{% else %}badge-cancelled{% endif %}">
                 {{ r.action }}
               </span>
             </td>
+            <td><strong>{{ r.changed_by or 'system' }}</strong></td>
             <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.78rem"
                 class="text-muted" title="{{ r.old_value }}">{{ r.old_value or '—' }}</td>
             <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.78rem"

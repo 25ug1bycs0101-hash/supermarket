@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sign Up — Inventory Reorder System</title>
+  <link rel="stylesheet" href="/static/style.css"/>
+</head>
+<body>
+  <main class="auth-page">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="hero-icon">📦</div>
+        <h1>Inventory Reorder System</h1>
+        <p class="auth-subtitle">Inventory Reorder System – Create your account</p>
+      </div>
+
+      <div id="signup-error" class="alert alert-danger" {% if not error %}style="display:none"{% endif %}>
+        {% if error %}❌ {{ error }}{% endif %}
+      </div>
+
+      <form id="signup-form" method="post" action="/signup" novalidate>
+        <div class="form-group">
+          <label>Account Role</label>
+          <input type="hidden" id="signup_role" name="role" value="{{ selected_role or 'USER' }}"/>
+          <div class="role-toggle" role="group" aria-label="Select Account Role">
+            <button type="button"
+                    class="role-btn {% if (selected_role or 'USER') == 'USER' %}active{% endif %}"
+                    data-role="USER">
+              👤 User
+            </button>
+            <button type="button"
+                    class="role-btn {% if selected_role == 'ADMIN' %}active{% endif %}"
+                    data-role="ADMIN">
+              🛡️ Admin
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="username">Username</label>
+          <input id="username" type="text" name="username" value="{{ username or '' }}" placeholder="new_user" autocomplete="username" required autofocus/>
+          <div class="field-help">3–20 characters: letters, numbers, or underscore only</div>
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password</label>
+          <div class="password-wrap">
+            <input id="password" type="password" name="password" placeholder="At least 6 characters" autocomplete="new-password" required/>
+            <button type="button" class="toggle-pw" data-target="password" aria-label="Show password">Show</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="confirm_password">Confirm Password</label>
+          <div class="password-wrap">
+            <input id="confirm_password" type="password" name="confirm_password" placeholder="Re-enter password" autocomplete="new-password" required/>
+            <button type="button" class="toggle-pw" data-target="confirm_password" aria-label="Show confirm password">Show</button>
+          </div>
+        </div>
+
+        <div id="admin-code-group" class="form-group" {% if selected_role != 'ADMIN' %}style="display:none"{% endif %}>
+          <label for="admin_code">Admin Secret Code</label>
+          <div class="password-wrap">
+            <input id="admin_code" type="password" name="admin_code" placeholder="Enter Admin Secret Code" autocomplete="off"/>
+            <button type="button" class="toggle-pw" data-target="admin_code" aria-label="Show admin secret code">Show</button>
+          </div>
+          <div class="field-help">Required only when registering an ADMIN account</div>
+        </div>
+
+        <button type="submit" class="btn btn-primary" style="width:100%">Sign Up</button>
+      </form>
+
+      <div class="auth-hint">
+        <div id="signup-role-hint">
+          {% if selected_role == 'ADMIN' %}
+          <strong>ADMIN</strong> registration requires the Admin Secret Code.
+          {% else %}
+          <strong>USER</strong> accounts get standard sales &amp; stock access.
+          {% endif %}
+        </div>
+        <div class="auth-link-row">
+          Already have an account? <a href="/login">Login</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const form = document.getElementById('signup-form');
+      const errorBox = document.getElementById('signup-error');
+      const roleInput = document.getElementById('signup_role');
+      const roleButtons = document.querySelectorAll('.role-toggle .role-btn');
+      const adminCodeGroup = document.getElementById('admin-code-group');
+      const adminCodeInput = document.getElementById('admin_code');
+      const roleHint = document.getElementById('signup-role-hint');
+      const usernameInput = document.getElementById('username');
+      const passwordInput = document.getElementById('password');
+      const confirmInput = document.getElementById('confirm_password');
+
+      function updateRoleUI(selected) {
+        roleInput.value = selected;
+        roleButtons.forEach((b) => b.classList.toggle('active', b.dataset.role === selected));
+        if (selected === 'ADMIN') {
+          adminCodeGroup.style.display = 'block';
+          roleHint.innerHTML = '<strong>ADMIN</strong> registration requires the Admin Secret Code.';
+        } else {
+          adminCodeGroup.style.display = 'none';
+          adminCodeInput.value = '';
+          roleHint.innerHTML = '<strong>USER</strong> accounts get standard sales &amp; stock access.';
+        }
+      }
+
+      roleButtons.forEach((btn) => {
+        btn.addEventListener('click', () => updateRoleUI(btn.dataset.role));
+      });
+
+      document.querySelectorAll('.toggle-pw').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = document.getElementById(btn.dataset.target);
+          if (!target) return;
+          const isHidden = target.type === 'password';
+          target.type = isHidden ? 'text' : 'password';
+          btn.textContent = isHidden ? 'Hide' : 'Show';
+          btn.setAttribute('aria-label', isHidden ? 'Hide value' : 'Show value');
+        });
+      });
+
+      function showError(message) {
+        errorBox.textContent = '❌ ' + message;
+        errorBox.style.display = 'block';
+      }
+
+      form.addEventListener('submit', (e) => {
+        const cleanUsername = usernameInput.value.trim();
+        usernameInput.value = cleanUsername;
+        const password = passwordInput.value;
+        const confirm = confirmInput.value;
+        const role = roleInput.value;
+
+        if (!cleanUsername) {
+          e.preventDefault();
+          showError('Username is required.');
+          return;
+        }
+        if (cleanUsername.length < 3 || cleanUsername.length > 20) {
+          e.preventDefault();
+          showError('Username must be between 3 and 20 characters.');
+          return;
+        }
+        if (!/^[A-Za-z0-9_]+$/.test(cleanUsername)) {
+          e.preventDefault();
+          showError('Username may only contain letters, numbers, and underscores.');
+          return;
+        }
+        if (password.length < 6) {
+          e.preventDefault();
+          showError('Password must be at least 6 characters.');
+          return;
+        }
+        if (password !== confirm) {
+          e.preventDefault();
+          showError('Passwords do not match.');
+          return;
+        }
+        if (role === 'ADMIN' && !adminCodeInput.value.trim()) {
+          e.preventDefault();
+          showError('Admin Secret Code is required for Admin registration.');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

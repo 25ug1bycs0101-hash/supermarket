@@ -3,12 +3,13 @@
 -- Every query uses basic SQL only (no CTEs, no window functions, no nested subqueries).
 -- =============================================================
 
--- 1. List all active products along with their category name and current stock on hand.
+-- 1. List all active products along with their category name, supplier, and current stock on hand.
 SELECT
     p.product_id,
     p.sku,
     p.name,
     c.name AS category,
+    su.name AS supplier_name,
     p.unit_price,
     p.reorder_level,
     p.reorder_quantity,
@@ -16,6 +17,7 @@ SELECT
     s.last_updated
 FROM product p
 LEFT JOIN category c ON c.category_id = p.category_id
+LEFT JOIN supplier su ON su.supplier_id = p.supplier_id
 LEFT JOIN stock s    ON s.product_id = p.product_id
 WHERE p.is_active = 1
 ORDER BY p.name ASC;
@@ -161,7 +163,7 @@ WHERE po.status != 'CANCELLED'
 GROUP BY strftime('%Y-%m', po.created_at)
 ORDER BY month DESC;
 
--- 15. Inspect the most recent database trigger audit log entries.
+-- 15. Inspect the most recent database trigger audit log entries along with who changed them.
 SELECT
     al.log_id,
     al.table_name,
@@ -169,7 +171,98 @@ SELECT
     al.action,
     al.old_value,
     al.new_value,
+    al.changed_by,
     al.changed_at
 FROM audit_log al
 ORDER BY al.log_id DESC
 LIMIT 50;
+
+-- 16. Look up a user account case-insensitively by username during login authentication.
+SELECT id, username, password_hash, role, created_at
+FROM users
+WHERE LOWER(username) = LOWER(?);
+
+-- 17. List all registered users for the Admin User Management page.
+SELECT id, username, role, created_at
+FROM users
+ORDER BY id ASC;
+
+-- 18. Create a new user account with a hashed password and role.
+INSERT INTO users (username, password_hash, role)
+VALUES (?, ?, ?);
+
+-- 19. Update a user's username, role, or hashed password.
+UPDATE users
+SET username = ?, role = ?, password_hash = ?
+WHERE id = ?;
+
+-- 20. Delete a user account by ID (blocked for self-deletion in backend).
+DELETE FROM users
+WHERE id = ?;
+
+-- 21. Check for duplicate product names before adding or renaming a product.
+SELECT product_id
+FROM product
+WHERE LOWER(name) = LOWER(?)
+  AND is_active = 1;
+
+-- 22. Update full product details (ADMIN only) and stock quantity.
+UPDATE product
+SET name = ?, category_id = ?, unit_price = ?, reorder_level = ?, reorder_quantity = ?, supplier_id = ?
+WHERE product_id = ?;
+
+UPDATE stock
+SET quantity_on_hand = ?, last_updated = datetime('now')
+WHERE product_id = ?;
+
+-- 23. Check if a product is referenced by any purchase order items before deleting.
+SELECT COUNT(*) AS cnt
+FROM po_item
+WHERE product_id = ?;
+
+-- 24. Delete a product record when it has no purchase order references.
+DELETE FROM product
+WHERE product_id = ?;
+
+-- 25. Check whether a username is already taken (case-insensitive) during sign-up.
+SELECT id
+FROM users
+WHERE LOWER(username) = LOWER(?);
+
+-- 26. Register a new USER or ADMIN account (ADMIN requires verified secret code) and record signup in audit_log.
+INSERT INTO users (username, password_hash, role, created_at)
+VALUES (?, ?, ?, date('now'));
+
+INSERT INTO audit_log (table_name, record_id, action, old_value, new_value, changed_by, changed_at)
+VALUES ('users', ?, ?, NULL, ?, ?, datetime('now'));
+
+-- 26b. Log a failed Admin Secret Code signup attempt without creating a user row.
+INSERT INTO audit_log (table_name, record_id, action, old_value, new_value, changed_by, changed_at)
+VALUES ('users', 0, 'FAILED_ADMIN_SIGNUP', NULL, ?, ?, datetime('now'));
+
+-- 27. List all active products for the Admin Delete Products page.
+SELECT p.product_id, p.sku, p.name, c.name AS category, p.unit_price, s.quantity_on_hand, su.name AS supplier_name
+FROM product p
+LEFT JOIN category c ON c.category_id = p.category_id
+LEFT JOIN supplier su ON su.supplier_id = p.supplier_id
+LEFT JOIN stock s ON s.product_id = p.product_id
+WHERE p.is_active = 1
+ORDER BY p.product_id ASC;
+
+-- 28. Delete a product's stock record and product row when it has no purchase orders, then log PRODUCT_DELETED.
+DELETE FROM stock
+WHERE product_id = ?;
+
+DELETE FROM product
+WHERE product_id = ?;
+
+INSERT INTO audit_log (table_name, record_id, action, old_value, new_value, changed_by, changed_at)
+VALUES ('product', ?, 'PRODUCT_DELETED', ?, NULL, ?, datetime('now'));
+
+-- 29. Deactivate a product that has purchase order history instead of deleting it, and log PRODUCT_DEACTIVATED.
+UPDATE product
+SET is_active = 0
+WHERE product_id = ?;
+
+INSERT INTO audit_log (table_name, record_id, action, old_value, new_value, changed_by, changed_at)
+VALUES ('product', ?, 'PRODUCT_DEACTIVATED', ?, 'is_active=0', ?, datetime('now'));

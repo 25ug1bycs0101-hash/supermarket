@@ -7,24 +7,21 @@
 
 {% block content %}
 
+{% if current_user.role == 'ADMIN' %}
 <div class="card">
   <div class="card-header">
     <h3>➕ Add New Product</h3>
     <button class="btn btn-primary btn-sm" onclick="toggleForm()">Toggle Form</button>
   </div>
   <div class="card-body" id="addForm" style="display:none">
-    <form id="productForm" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:1rem;align-items:end">
+    <form id="productForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1rem;align-items:end">
       <div class="form-group">
-        <label>SKU</label>
-        <input type="text" name="sku" placeholder="e.g. BEV-004" required/>
+        <label for="add_name">Product Name</label>
+        <input id="add_name" type="text" name="name" placeholder="Product name" required/>
       </div>
       <div class="form-group">
-        <label>Name</label>
-        <input type="text" name="name" placeholder="Product name" required/>
-      </div>
-      <div class="form-group">
-        <label>Category</label>
-        <select name="category_id">
+        <label for="add_category">Category</label>
+        <select id="add_category" name="category_id">
           <option value="">— none —</option>
           {% for cat in categories %}
           <option value="{{ cat.category_id }}">{{ cat.name }}</option>
@@ -32,16 +29,33 @@
         </select>
       </div>
       <div class="form-group">
-        <label>Unit Price ($)</label>
-        <input type="number" name="unit_price" step="0.01" min="0.01" value="1.00" required/>
+        <label for="add_supplier">Supplier</label>
+        <select id="add_supplier" name="supplier_id">
+          <option value="">— none —</option>
+          {% for sup in suppliers %}
+          <option value="{{ sup.supplier_id }}">{{ sup.name }}</option>
+          {% endfor %}
+        </select>
       </div>
       <div class="form-group">
-        <label>Reorder Level</label>
-        <input type="number" name="reorder_level" min="0" value="20"/>
+        <label for="add_price">Price ($)</label>
+        <input id="add_price" type="number" name="unit_price" step="0.01" min="0.01" value="1.00" required/>
       </div>
       <div class="form-group">
-        <label>Reorder Quantity</label>
-        <input type="number" name="reorder_quantity" min="1" value="50"/>
+        <label for="add_stock">Opening Stock</label>
+        <input id="add_stock" type="number" name="opening_stock" min="0" value="30" required/>
+      </div>
+      <div class="form-group">
+        <label for="add_reorder_level">Reorder Level</label>
+        <input id="add_reorder_level" type="number" name="reorder_level" min="0" value="20" required/>
+      </div>
+      <div class="form-group">
+        <label for="add_reorder_qty">Reorder Quantity</label>
+        <input id="add_reorder_qty" type="number" name="reorder_quantity" min="1" value="50" required/>
+      </div>
+      <div class="form-group">
+        <label for="add_sku">SKU <span class="text-muted">(optional)</span></label>
+        <input id="add_sku" type="text" name="sku" placeholder="Auto-generated if blank"/>
       </div>
       <div style="grid-column:1/-1">
         <button type="submit" class="btn btn-primary">Save Product</button>
@@ -50,12 +64,20 @@
     <div id="addResult" style="margin-top:1rem"></div>
   </div>
 </div>
+{% endif %}
 
 <div class="card">
   <div class="card-header">
     <h3>📦 Product Inventory</h3>
-    <input type="text" id="search" placeholder="Search products…"
-           style="width:200px;padding:.35rem .7rem;font-size:.82rem"/>
+    <div class="filter-bar">
+      <input type="text" id="search" placeholder="Search by name or SKU…"/>
+      <select id="categoryFilter">
+        <option value="">All Categories</option>
+        {% for cat in categories %}
+        <option value="{{ cat.category_id }}">{{ cat.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
   </div>
   <div class="table-wrap">
     <table id="prodTable">
@@ -64,19 +86,25 @@
           <th>SKU</th>
           <th>Name</th>
           <th>Category</th>
+          <th>Supplier</th>
           <th>Price</th>
           <th>On Hand</th>
           <th>Reorder At</th>
           <th>Status</th>
           <th>Stock Bar</th>
+          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
         {% for p in products %}
-        <tr>
+        <tr class="{% if p.needs_reorder %}row-low{% endif %}"
+            data-name="{{ p.name|lower }}"
+            data-sku="{{ p.sku|lower }}"
+            data-category="{{ p.category_id if p.category_id is not none else '' }}">
           <td class="mono">{{ p.sku }}</td>
           <td><strong>{{ p.name }}</strong></td>
           <td><small class="text-muted">{{ p.category or '—' }}</small></td>
+          <td><small class="text-muted">{{ p.supplier_name or '—' }}</small></td>
           <td>${{ '%.2f'|format(p.unit_price) }}</td>
           <td style="font-weight:600;{% if p.needs_reorder %}color:var(--danger){% endif %}">
             {{ p.quantity_on_hand if p.quantity_on_hand is not none else '—' }}
@@ -100,6 +128,20 @@
             </div>
             {% endif %}
           </td>
+          <td>
+            <div style="display:flex;gap:.4rem;flex-wrap:wrap">
+              <button class="btn btn-warning btn-sm"
+                      onclick='openEditProduct({{ p|tojson }})'>
+                {% if current_user.role == 'ADMIN' %}Edit{% else %}Update Stock{% endif %}
+              </button>
+              {% if current_user.role == 'ADMIN' %}
+              <button class="btn btn-danger btn-sm"
+                      onclick='deleteProduct({{ p.product_id }}, {{ p.name|tojson }})'>
+                Delete
+              </button>
+              {% endif %}
+            </div>
+          </td>
         </tr>
         {% endfor %}
       </tbody>
@@ -107,53 +149,206 @@
   </div>
 </div>
 
+<div id="editProductModal" class="modal-backdrop">
+  <div class="modal-card">
+    <div class="card-header">
+      <h3 id="editModalTitle">✏️ Edit Product</h3>
+      <button class="btn btn-sm" style="background:none;color:var(--text-muted)" onclick="closeEditProduct()">✕</button>
+    </div>
+    <div class="card-body">
+      <form id="editProductForm">
+        <input type="hidden" id="edit_product_id"/>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.9rem">
+          <div class="form-group">
+            <label for="edit_name">Product Name</label>
+            <input id="edit_name" type="text" required {% if current_user.role != 'ADMIN' %}disabled{% endif %}/>
+          </div>
+          <div class="form-group">
+            <label for="edit_category">Category</label>
+            <select id="edit_category" {% if current_user.role != 'ADMIN' %}disabled{% endif %}>
+              <option value="">— none —</option>
+              {% for cat in categories %}
+              <option value="{{ cat.category_id }}">{{ cat.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit_supplier">Supplier</label>
+            <select id="edit_supplier" {% if current_user.role != 'ADMIN' %}disabled{% endif %}>
+              <option value="">— none —</option>
+              {% for sup in suppliers %}
+              <option value="{{ sup.supplier_id }}">{{ sup.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit_price">Price ($)</label>
+            <input id="edit_price" type="number" step="0.01" min="0.01" required {% if current_user.role != 'ADMIN' %}disabled{% endif %}/>
+          </div>
+          <div class="form-group">
+            <label for="edit_stock">Stock Quantity</label>
+            <input id="edit_stock" type="number" min="0" required/>
+          </div>
+          <div class="form-group">
+            <label for="edit_reorder_level">Reorder Level</label>
+            <input id="edit_reorder_level" type="number" min="0" required {% if current_user.role != 'ADMIN' %}disabled{% endif %}/>
+          </div>
+          <div class="form-group" style="grid-column:1/-1">
+            <label for="edit_reorder_qty">Reorder Quantity</label>
+            <input id="edit_reorder_qty" type="number" min="1" required {% if current_user.role != 'ADMIN' %}disabled{% endif %}/>
+          </div>
+        </div>
+        {% if current_user.role != 'ADMIN' %}
+        <p class="text-muted" style="font-size:.8rem;margin-bottom:.75rem">
+          USER accounts can update stock quantities only.
+        </p>
+        {% endif %}
+        <div id="editProductResult"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm" style="background:var(--bg);border:1px solid var(--border);color:var(--text)" onclick="closeEditProduct()">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
 {% endblock %}
 
 {% block scripts %}
 <script>
+const IS_ADMIN = {{ 'true' if current_user.role == 'ADMIN' else 'false' }};
+
 function toggleForm() {
   const f = document.getElementById('addForm');
-  f.style.display = f.style.display === 'none' ? 'block' : 'none';
+  if (f) f.style.display = f.style.display === 'none' ? 'block' : 'none';
 }
 
-document.getElementById('productForm').addEventListener('submit', async e => {
+function applyFilters() {
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const cat = document.getElementById('categoryFilter').value;
+  document.querySelectorAll('#prodTable tbody tr').forEach(row => {
+    const matchesSearch = !q || row.dataset.name.includes(q) || row.dataset.sku.includes(q);
+    const matchesCat = !cat || row.dataset.category === cat;
+    row.style.display = (matchesSearch && matchesCat) ? '' : 'none';
+  });
+}
+
+document.getElementById('search').addEventListener('input', applyFilters);
+document.getElementById('categoryFilter').addEventListener('change', applyFilters);
+
+const productForm = document.getElementById('productForm');
+if (productForm) {
+  productForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const payload = Object.fromEntries(fd);
+
+    const unitPrice = parseFloat(payload.unit_price);
+    const openingStock = parseInt(payload.opening_stock, 10);
+    const reorderLevel = parseInt(payload.reorder_level, 10);
+    const reorderQuantity = parseInt(payload.reorder_quantity, 10);
+
+    payload.unit_price = Number.isNaN(unitPrice) ? 0 : unitPrice;
+    payload.opening_stock = Number.isNaN(openingStock) ? 0 : openingStock;
+    payload.reorder_level = Number.isNaN(reorderLevel) ? 20 : reorderLevel;
+    payload.reorder_quantity = Number.isNaN(reorderQuantity) ? 50 : reorderQuantity;
+
+    if (!payload.sku || !payload.sku.trim()) delete payload.sku;
+    if (!payload.category_id) delete payload.category_id;
+    else payload.category_id = parseInt(payload.category_id, 10);
+    if (!payload.supplier_id) delete payload.supplier_id;
+    else payload.supplier_id = parseInt(payload.supplier_id, 10);
+
+    const res = await fetch('/products', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    const result = document.getElementById('addResult');
+    if (res.ok) {
+      const poNote = data.po_created ? ` Auto-PO #${data.po_created} raised!` : '';
+      result.innerHTML = `<div class="alert alert-success">✅ Product ${data.sku} created (#${data.product_id}).${poNote}</div>`;
+      flash(`Product ${data.sku} created.${poNote}`, 'success');
+      setTimeout(() => location.reload(), 1200);
+    } else {
+      result.innerHTML = `<div class="alert alert-danger">❌ ${data.detail}</div>`;
+      flash(data.detail, 'error');
+    }
+  });
+}
+
+function openEditProduct(p) {
+  document.getElementById('edit_product_id').value = p.product_id;
+  document.getElementById('edit_name').value = p.name;
+  document.getElementById('edit_category').value = p.category_id !== null ? String(p.category_id) : '';
+  document.getElementById('edit_supplier').value = p.supplier_id !== null ? String(p.supplier_id) : '';
+  document.getElementById('edit_price').value = p.unit_price;
+  document.getElementById('edit_stock').value = p.quantity_on_hand !== null ? p.quantity_on_hand : 0;
+  document.getElementById('edit_reorder_level').value = p.reorder_level;
+  document.getElementById('edit_reorder_qty').value = p.reorder_quantity;
+  document.getElementById('editProductResult').innerHTML = '';
+  document.getElementById('editModalTitle').textContent = IS_ADMIN ? `✏️ Edit ${p.name}` : `📦 Update Stock: ${p.name}`;
+  document.getElementById('editProductModal').classList.add('open');
+}
+
+function closeEditProduct() {
+  document.getElementById('editProductModal').classList.remove('open');
+}
+
+document.getElementById('editProductForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const fd = new FormData(e.target);
-  const payload = Object.fromEntries(fd);
-  const unitPrice = parseFloat(payload.unit_price);
-  const reorderLevel = parseInt(payload.reorder_level, 10);
-  const reorderQuantity = parseInt(payload.reorder_quantity, 10);
-  payload.unit_price = Number.isNaN(unitPrice) ? 1.0 : unitPrice;
-  payload.reorder_level = Number.isNaN(reorderLevel) ? 20 : reorderLevel;
-  payload.reorder_quantity = Number.isNaN(reorderQuantity) ? 50 : reorderQuantity;
-  if (payload.category_id === '') {
-    delete payload.category_id;
-  } else {
-    payload.category_id = parseInt(payload.category_id, 10);
+  const productId = document.getElementById('edit_product_id').value;
+  const stockQty = parseInt(document.getElementById('edit_stock').value, 10);
+
+  let url = `/products/${productId}/stock`;
+  let method = 'PATCH';
+  let payload = { stock_quantity: stockQty };
+
+  if (IS_ADMIN) {
+    url = `/products/${productId}`;
+    method = 'PUT';
+    const catVal = document.getElementById('edit_category').value;
+    const supVal = document.getElementById('edit_supplier').value;
+    payload = {
+      name:             document.getElementById('edit_name').value.trim(),
+      category_id:      catVal ? parseInt(catVal, 10) : null,
+      supplier_id:      supVal ? parseInt(supVal, 10) : null,
+      unit_price:       parseFloat(document.getElementById('edit_price').value),
+      stock_quantity:   stockQty,
+      reorder_level:    parseInt(document.getElementById('edit_reorder_level').value, 10),
+      reorder_quantity: parseInt(document.getElementById('edit_reorder_qty').value, 10),
+    };
   }
 
-  const res = await fetch('/products', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
+  const res = await fetch(url, {
+    method,
+    headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload),
   });
   const data = await res.json();
-  const result = document.getElementById('addResult');
+  const result = document.getElementById('editProductResult');
   if (res.ok) {
-    result.innerHTML = `<div class="alert alert-success">✅ Product ${data.sku} created (#${data.product_id})</div>`;
-    flash(`Product ${data.sku} created`, 'success');
-    setTimeout(() => location.reload(), 1500);
+    const poNote = data.po_created ? ` Auto-PO #${data.po_created} raised!` : '';
+    flash(`Product updated.${poNote}`, 'success');
+    setTimeout(() => location.reload(), 1000);
   } else {
     result.innerHTML = `<div class="alert alert-danger">❌ ${data.detail}</div>`;
     flash(data.detail, 'error');
   }
 });
 
-document.getElementById('search').addEventListener('input', function() {
-  const q = this.value.toLowerCase();
-  document.querySelectorAll('#prodTable tbody tr').forEach(row => {
-    row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
-  });
-});
+async function deleteProduct(productId, name) {
+  if (!confirm(`Delete product '${name}'? This action is logged in the audit trail.`)) return;
+  const res = await fetch(`/products/${productId}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (res.ok) {
+    flash(`Deleted ${name}`, 'success');
+    setTimeout(() => location.reload(), 1000);
+  } else {
+    flash(data.detail, 'error');
+  }
+}
 </script>
 {% endblock %}

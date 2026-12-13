@@ -4,10 +4,14 @@ app/services/inventory.py
 Business logic for the Automated Inventory Reorder System (SQLite).
 
 Key functions:
-  - record_sale(product_id, qty, conn, strategy)
+  - record_sale(product_id, qty, conn, strategy, changed_by)
   - check_and_reorder(product_id, conn, strategy)
-  - receive_po(po_id, conn)
-  - update_po_status(po_id, new_status, conn)
+  - receive_po(po_id, conn, changed_by)
+  - update_po_status(po_id, new_status, conn, changed_by)
+  - create_product_with_stock(...)
+  - update_product_full(...)
+  - update_product_stock(...)
+  - delete_product(...)
 """
 
 from datetime import datetime, timedelta, timezone
@@ -24,6 +28,19 @@ class SupplierStrategy(str, Enum):
     CHEAPEST = "CHEAPEST"
     FASTEST = "FASTEST"
     MOST_RELIABLE = "MOST_RELIABLE"
+
+
+class ProductNotFoundError(ValueError):
+    """Raised when a target active product ID does not exist."""
+
+
+class ProductHasPurchaseOrdersError(ValueError):
+    """Raised when deleting a product that is referenced by purchase orders."""
+
+    def __init__(self, message: str, product_id: int, po_count: int) -> None:
+        super().__init__(message)
+        self.product_id = product_id
+        self.po_count = po_count
 
 
 VALID_TRANSITIONS: dict[str, list[str]] = {
@@ -83,6 +100,31 @@ SUPPLIER_STRATEGY_QUERIES = {
 }
 
 
+def get_max_audit_log_id(conn: sqlite3.Connection) -> int:
+    """Read the highest existing audit_log.log_id before executing audited writes."""
+    row = conn.execute(
+        """
+        -- Read latest audit_log id before making audited database changes
+        SELECT COALESCE(MAX(log_id), 0) AS max_id
+        FROM audit_log;
+        """
+    ).fetchone()
+    return row["max_id"]
+
+
+def tag_audit_user(conn: sqlite3.Connection, since_log_id: int, username: str) -> None:
+    """Attach the logged-in username to audit_log rows generated in this transaction."""
+    conn.execute(
+        """
+        -- Record which logged-in user triggered the newly inserted audit_log rows
+        UPDATE audit_log
+        SET changed_by = ?
+        WHERE log_id > ?;
+        """,
+        (username, since_log_id),
+    )
+
+
 def _get_stock(product_id: int, conn: sqlite3.Connection) -> int:
     """Return current stock on hand for a product."""
     row = conn.execute(
@@ -112,6 +154,7 @@ def _get_product(product_id: int, conn: sqlite3.Connection) -> dict:
             p.unit_price,
             p.reorder_level,
             p.reorder_quantity,
+            p.supplier_id,
             p.is_active
         FROM product p
         WHERE p.product_id = ?
@@ -120,7 +163,7 @@ def _get_product(product_id: int, conn: sqlite3.Connection) -> dict:
         (product_id,),
     ).fetchone()
     if row is None:
-        raise ValueError(f"Product {product_id} not found or inactive")
+        raise ProductNotFoundError(f"Product {product_id} not found or inactive")
     return dict(row)
 
 
@@ -166,12 +209,10 @@ def _calc_order_qty(
     avg_daily_30d = total_sold_30d / 30.0
 
     if avg_daily_30d > 0:
-        # Expected demand while waiting for delivery + 7-day safety buffer - current stock
         lead_time_demand = math.ceil(avg_daily_30d * lead_time_days)
         safety_buffer = math.ceil(avg_daily_30d * 7)
         order_qty = lead_time_demand + safety_buffer - qty_on_hand
     else:
-        # Fallback when the product has no sales history in the last 30 days
         order_qty = product["reorder_quantity"]
 
     return max(1, order_qty)
@@ -194,16 +235,72 @@ def _open_po_exists(product_id: int, conn: sqlite3.Connection) -> bool:
     return row is not None
 
 
+def _ensure_product_supplier(
+    product_id: int,
+    supplier_id: Optional[int],
+    unit_price: float,
+    conn: sqlite3.Connection,
+) -> None:
+    """Ensure product_supplier links the product's primary supplier for auto-reorder."""
+    if supplier_id is None:
+        return
+
+    conn.execute(
+        """
+        -- Clear preferred flag on other supplier offers for this product
+        UPDATE product_supplier
+        SET is_preferred = 0
+        WHERE product_id = ?;
+        """,
+        (product_id,),
+    )
+
+    existing = conn.execute(
+        """
+        -- Check if this product and supplier pair already has a cost row
+        SELECT unit_cost
+        FROM product_supplier
+        WHERE product_id = ?
+          AND supplier_id = ?;
+        """,
+        (product_id, supplier_id),
+    ).fetchone()
+
+    if existing is not None:
+        conn.execute(
+            """
+            -- Mark the selected supplier as preferred for this product
+            UPDATE product_supplier
+            SET is_preferred = 1
+            WHERE product_id = ?
+              AND supplier_id = ?;
+            """,
+            (product_id, supplier_id),
+        )
+    else:
+        default_cost = max(0.01, round(unit_price * 0.6, 2))
+        conn.execute(
+            """
+            -- Insert a product_supplier link so auto-reorder can order from this supplier
+            INSERT INTO product_supplier (product_id, supplier_id, unit_cost, is_preferred)
+            VALUES (?, ?, ?, 1);
+            """,
+            (product_id, supplier_id, default_cost),
+        )
+
+
 def record_sale(
     product_id: int,
     qty: int,
     conn: sqlite3.Connection,
     strategy: SupplierStrategy = SupplierStrategy.CHEAPEST,
+    changed_by: str = "system",
 ) -> dict:
     """Record a sale and run automated reorder check inside the same transaction."""
     if qty <= 0:
         raise ValueError("Sale quantity must be positive")
 
+    since_log_id = get_max_audit_log_id(conn)
     product = _get_product(product_id, conn)
 
     # Atomic conditional update prevents stock from going negative under concurrent sales.
@@ -236,6 +333,8 @@ def record_sale(
     po_id = None
     if new_qty <= product["reorder_level"]:
         po_id = check_and_reorder(product_id, conn, strategy)
+
+    tag_audit_user(conn, since_log_id, changed_by)
 
     return {
         "product_id": product_id,
@@ -302,8 +401,14 @@ def check_and_reorder(
     return po_id
 
 
-def receive_po(po_id: int, conn: sqlite3.Connection) -> dict:
+def receive_po(
+    po_id: int,
+    conn: sqlite3.Connection,
+    changed_by: str = "system",
+) -> dict:
     """Receive an open purchase order, restore stock on hand, and log DELIVERY transactions."""
+    since_log_id = get_max_audit_log_id(conn)
+
     po = conn.execute(
         """
         -- Load purchase order before marking it RECEIVED
@@ -370,6 +475,7 @@ def receive_po(po_id: int, conn: sqlite3.Connection) -> dict:
         (po_id,),
     )
 
+    tag_audit_user(conn, since_log_id, changed_by)
     return {"po_id": po_id, "lines_received": received_lines}
 
 
@@ -377,8 +483,11 @@ def update_po_status(
     po_id: int,
     new_status: str,
     conn: sqlite3.Connection,
+    changed_by: str = "system",
 ) -> dict:
     """Validate and apply a purchase order lifecycle status change."""
+    since_log_id = get_max_audit_log_id(conn)
+
     po = conn.execute(
         """
         -- Read current purchase order status
@@ -402,7 +511,7 @@ def update_po_status(
         )
 
     if new_status == "RECEIVED":
-        return receive_po(po_id, conn)
+        return receive_po(po_id, conn, changed_by=changed_by)
 
     conn.execute(
         """
@@ -413,4 +522,331 @@ def update_po_status(
         """,
         (new_status, po_id),
     )
+    tag_audit_user(conn, since_log_id, changed_by)
     return {"po_id": po_id, "status": new_status}
+
+
+def _generate_sku(conn: sqlite3.Connection, name: str) -> str:
+    """Generate a simple unique SKU from product name when SKU is omitted."""
+    letters = "".join(ch for ch in name.upper() if ch.isalnum())[:4] or "ITEM"
+    row = conn.execute(
+        """
+        -- Find highest product_id to build a unique SKU suffix
+        SELECT COALESCE(MAX(product_id), 0) + 1 AS next_id
+        FROM product;
+        """
+    ).fetchone()
+    candidate = f"{letters}-{row['next_id']:03d}"
+    while conn.execute(
+        "-- Check if generated SKU already exists\nSELECT 1 FROM product WHERE sku = ?;",
+        (candidate,),
+    ).fetchone():
+        candidate = f"{letters}-{int(candidate.split('-')[-1]) + 1:03d}"
+    return candidate
+
+
+def create_product_with_stock(
+    conn: sqlite3.Connection,
+    name: str,
+    unit_price: float,
+    opening_stock: int = 0,
+    reorder_level: int = 20,
+    reorder_quantity: int = 50,
+    category_id: Optional[int] = None,
+    supplier_id: Optional[int] = None,
+    sku: Optional[str] = None,
+    changed_by: str = "system",
+) -> dict:
+    """Create a product, initialize stock, link supplier, log audit, and check auto-reorder."""
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Product name is required.")
+    if unit_price <= 0:
+        raise ValueError("Price must be greater than 0.")
+    if opening_stock < 0:
+        raise ValueError("Opening stock cannot be negative.")
+    if reorder_level < 0:
+        raise ValueError("Reorder level cannot be negative.")
+    if reorder_quantity <= 0:
+        raise ValueError("Reorder quantity must be greater than 0.")
+
+    dup_name = conn.execute(
+        """
+        -- Reject duplicate product names (case-insensitive)
+        SELECT product_id
+        FROM product
+        WHERE LOWER(name) = LOWER(?)
+          AND is_active = 1;
+        """,
+        (clean_name,),
+    ).fetchone()
+    if dup_name is not None:
+        raise ValueError(f"A product named '{clean_name}' already exists.")
+
+    clean_sku = sku.strip() if sku and sku.strip() else _generate_sku(conn, clean_name)
+    since_log_id = get_max_audit_log_id(conn)
+
+    cur = conn.execute(
+        """
+        -- Insert the new product record
+        INSERT INTO product (sku, name, category_id, unit_price, reorder_level, reorder_quantity, supplier_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?);
+        """,
+        (clean_sku, clean_name, category_id, unit_price, reorder_level, reorder_quantity, supplier_id),
+    )
+    product_id = cur.lastrowid
+
+    conn.execute(
+        """
+        -- Initialize the product stock row with the opening stock quantity
+        INSERT INTO stock (product_id, quantity_on_hand, last_updated)
+        VALUES (?, ?, datetime('now'));
+        """,
+        (product_id, opening_stock),
+    )
+
+    if opening_stock > 0:
+        conn.execute(
+            """
+            -- Record opening stock as an ADJUSTMENT transaction
+            INSERT INTO stock_transaction (product_id, txn_type, quantity)
+            VALUES (?, 'ADJUSTMENT', ?);
+            """,
+            (product_id, opening_stock),
+        )
+
+    _ensure_product_supplier(product_id, supplier_id, unit_price, conn)
+
+    po_id = None
+    if opening_stock <= reorder_level:
+        po_id = check_and_reorder(product_id, conn)
+
+    tag_audit_user(conn, since_log_id, changed_by)
+    return {"product_id": product_id, "sku": clean_sku, "po_created": po_id}
+
+
+def update_product_full(
+    conn: sqlite3.Connection,
+    product_id: int,
+    name: str,
+    unit_price: float,
+    stock_quantity: int,
+    reorder_level: int,
+    reorder_quantity: int,
+    category_id: Optional[int] = None,
+    supplier_id: Optional[int] = None,
+    changed_by: str = "system",
+) -> dict:
+    """Update all product fields and stock (ADMIN only), log audit, and run auto-reorder check."""
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Product name is required.")
+    if unit_price <= 0:
+        raise ValueError("Price must be greater than 0.")
+    if stock_quantity < 0:
+        raise ValueError("Stock cannot be negative.")
+    if reorder_level < 0:
+        raise ValueError("Reorder level cannot be negative.")
+    if reorder_quantity <= 0:
+        raise ValueError("Reorder quantity must be greater than 0.")
+
+    _get_product(product_id, conn)
+    old_stock = _get_stock(product_id, conn)
+
+    dup_name = conn.execute(
+        """
+        -- Ensure no other active product shares the updated name
+        SELECT product_id
+        FROM product
+        WHERE LOWER(name) = LOWER(?)
+          AND product_id != ?
+          AND is_active = 1;
+        """,
+        (clean_name, product_id),
+    ).fetchone()
+    if dup_name is not None:
+        raise ValueError(f"Another product named '{clean_name}' already exists.")
+
+    since_log_id = get_max_audit_log_id(conn)
+
+    conn.execute(
+        """
+        -- Update product details (ADMIN only)
+        UPDATE product
+        SET name = ?,
+            category_id = ?,
+            unit_price = ?,
+            reorder_level = ?,
+            reorder_quantity = ?,
+            supplier_id = ?
+        WHERE product_id = ?;
+        """,
+        (clean_name, category_id, unit_price, reorder_level, reorder_quantity, supplier_id, product_id),
+    )
+
+    _ensure_product_supplier(product_id, supplier_id, unit_price, conn)
+
+    conn.execute(
+        """
+        -- Update product stock quantity
+        UPDATE stock
+        SET quantity_on_hand = ?,
+            last_updated = datetime('now')
+        WHERE product_id = ?;
+        """,
+        (stock_quantity, product_id),
+    )
+
+    delta = stock_quantity - old_stock
+    if delta != 0:
+        conn.execute(
+            """
+            -- Log stock adjustment difference in stock_transaction
+            INSERT INTO stock_transaction (product_id, txn_type, quantity)
+            VALUES (?, 'ADJUSTMENT', ?);
+            """,
+            (product_id, delta),
+        )
+
+    po_id = None
+    if stock_quantity <= reorder_level:
+        po_id = check_and_reorder(product_id, conn)
+
+    tag_audit_user(conn, since_log_id, changed_by)
+    return {"product_id": product_id, "quantity_on_hand": stock_quantity, "po_created": po_id}
+
+
+def update_product_stock(
+    conn: sqlite3.Connection,
+    product_id: int,
+    stock_quantity: int,
+    changed_by: str = "system",
+) -> dict:
+    """Update stock quantity only (allowed for USER and ADMIN), log audit, and run auto-reorder."""
+    if stock_quantity < 0:
+        raise ValueError("Stock cannot be negative.")
+
+    product = _get_product(product_id, conn)
+    old_stock = _get_stock(product_id, conn)
+    since_log_id = get_max_audit_log_id(conn)
+
+    conn.execute(
+        """
+        -- Update stock quantity for a single product
+        UPDATE stock
+        SET quantity_on_hand = ?,
+            last_updated = datetime('now')
+        WHERE product_id = ?;
+        """,
+        (stock_quantity, product_id),
+    )
+
+    delta = stock_quantity - old_stock
+    if delta != 0:
+        conn.execute(
+            """
+            -- Log stock adjustment difference in stock_transaction
+            INSERT INTO stock_transaction (product_id, txn_type, quantity)
+            VALUES (?, 'ADJUSTMENT', ?);
+            """,
+            (product_id, delta),
+        )
+
+    po_id = None
+    if stock_quantity <= product["reorder_level"]:
+        po_id = check_and_reorder(product_id, conn)
+
+    tag_audit_user(conn, since_log_id, changed_by)
+    return {"product_id": product_id, "quantity_on_hand": stock_quantity, "po_created": po_id}
+
+
+def delete_product(
+    conn: sqlite3.Connection,
+    product_id: int,
+    changed_by: str = "system",
+) -> dict:
+    """Delete a product (ADMIN only), blocking if it appears in any purchase orders."""
+    product = _get_product(product_id, conn)
+
+    po_ref = conn.execute(
+        """
+        -- Check whether this product is referenced by any purchase order items
+        SELECT COUNT(*) AS cnt
+        FROM po_item
+        WHERE product_id = ?;
+        """,
+        (product_id,),
+    ).fetchone()
+
+    if po_ref["cnt"] > 0:
+        raise ProductHasPurchaseOrdersError(
+            "This product has purchase order history and cannot be deleted.",
+            product_id=product_id,
+            po_count=po_ref["cnt"],
+        )
+
+    since_log_id = get_max_audit_log_id(conn)
+    conn.execute(
+        """
+        -- Remove stock row so no orphaned low-stock alerts remain for the deleted product
+        DELETE FROM stock
+        WHERE product_id = ?;
+        """,
+        (product_id,),
+    )
+    conn.execute(
+        """
+        -- Delete product record (cascades remaining product_supplier and stock_transaction rows)
+        DELETE FROM product
+        WHERE product_id = ?;
+        """,
+        (product_id,),
+    )
+    tag_audit_user(conn, since_log_id, changed_by)
+    conn.execute(
+        """
+        -- Log PRODUCT_DELETED in audit_log with product name, acting username, and timestamp
+        INSERT INTO audit_log (table_name, record_id, action, old_value, new_value, changed_by, changed_at)
+        VALUES ('product', ?, 'PRODUCT_DELETED', ?, NULL, ?, datetime('now'));
+        """,
+        (product_id, f"name={product['name']},sku={product['sku']}", changed_by),
+    )
+    return {
+        "deleted_product_id": product_id,
+        "name": product["name"],
+        "message": "Product deleted",
+    }
+
+
+def deactivate_product(
+    conn: sqlite3.Connection,
+    product_id: int,
+    changed_by: str = "system",
+) -> dict:
+    """Soft-deactivate a product (is_active = 0) to preserve purchase order history and reports."""
+    product = _get_product(product_id, conn)
+    since_log_id = get_max_audit_log_id(conn)
+
+    conn.execute(
+        """
+        -- Deactivate product so it is hidden from Products & Stock and auto-reorder
+        UPDATE product
+        SET is_active = 0
+        WHERE product_id = ?;
+        """,
+        (product_id,),
+    )
+    tag_audit_user(conn, since_log_id, changed_by)
+    conn.execute(
+        """
+        -- Log PRODUCT_DEACTIVATED in audit_log with product name, acting username, and timestamp
+        INSERT INTO audit_log (table_name, record_id, action, old_value, new_value, changed_by, changed_at)
+        VALUES ('product', ?, 'PRODUCT_DEACTIVATED', ?, 'is_active=0', ?, datetime('now'));
+        """,
+        (product_id, f"name={product['name']},sku={product['sku']},is_active=1", changed_by),
+    )
+    return {
+        "deactivated_product_id": product_id,
+        "name": product["name"],
+        "message": "Product deactivated",
+    }
