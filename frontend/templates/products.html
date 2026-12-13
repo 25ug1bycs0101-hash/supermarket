@@ -260,7 +260,7 @@ if (productForm) {
     if (!payload.supplier_id) delete payload.supplier_id;
     else payload.supplier_id = parseInt(payload.supplier_id, 10);
 
-    const res = await fetch('/products', {
+    const res = await fetch(`${BASE_PREFIX}products`, {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify(payload),
@@ -302,12 +302,12 @@ document.getElementById('editProductForm').addEventListener('submit', async e =>
   const productId = document.getElementById('edit_product_id').value;
   const stockQty = parseInt(document.getElementById('edit_stock').value, 10);
 
-  let url = `/products/${productId}/stock`;
+  let url = `${BASE_PREFIX}products/${productId}/stock`;
   let method = 'PATCH';
   let payload = { stock_quantity: stockQty };
 
   if (IS_ADMIN) {
-    url = `/products/${productId}`;
+    url = `${BASE_PREFIX}products/${productId}`;
     method = 'PUT';
     const catVal = document.getElementById('edit_category').value;
     const supVal = document.getElementById('edit_supplier').value;
@@ -341,7 +341,7 @@ document.getElementById('editProductForm').addEventListener('submit', async e =>
 
 async function deleteProduct(productId, name) {
   if (!confirm(`Delete product '${name}'? This action is logged in the audit trail.`)) return;
-  const res = await fetch(`/products/${productId}`, { method: 'DELETE' });
+  const res = await fetch(`${BASE_PREFIX}products/${productId}`, { method: 'DELETE' });
   const data = await res.json();
   if (res.ok) {
     flash(`Deleted ${name}`, 'success');

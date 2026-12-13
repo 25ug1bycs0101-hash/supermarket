@@ -93,7 +93,7 @@
 <script>
 async function setStatus(poId, newStatus) {
   if (!confirm(`Set PO #${poId} to ${newStatus}?`)) return;
-  const res = await fetch(`/purchase-orders/${poId}/status`, {
+  const res = await fetch(`${BASE_PREFIX}purchase-orders/${poId}/status`, {
     method: 'PATCH',
     headers: {'Content-Type':'application/json'},
     body: JSON.stringify({status: newStatus}),

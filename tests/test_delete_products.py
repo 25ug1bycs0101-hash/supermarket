@@ -30,17 +30,17 @@ def _login(client: TestClient, username: str, password: str, role: str = "USER")
 
 def test_delete_products_sidebar_visibility_and_rbac(client: TestClient):
     """ADMIN sees and accesses Delete Products; USER has tab hidden and routes blocked (403)."""
-    # Unauthenticated UI request redirects to /login
+    # Unauthenticated UI request redirects to relative login page
     anon = client.get("/ui/products/delete", follow_redirects=False)
     assert anon.status_code == 303
-    assert anon.headers["location"] == "/login"
+    assert anon.headers["location"] == "../../login"
 
     # USER: tab hidden in sidebar and endpoints return 403
     assert _login(client, "cashier1", "cashier123", role="USER").status_code == 303
     dash_user = client.get("/dashboard")
     assert dash_user.status_code == 200
     assert "Logged in: cashier1 (USER)" in dash_user.text
-    assert 'href="/ui/products/delete"' not in dash_user.text
+    assert "ui/products/delete" not in dash_user.text
 
     assert client.get("/ui/products/delete").status_code == 403
     assert client.delete("/products/1").status_code == 403
@@ -53,7 +53,7 @@ def test_delete_products_sidebar_visibility_and_rbac(client: TestClient):
     del_page = client.get("/ui/products/delete")
     assert del_page.status_code == 200
     assert "Delete Products" in del_page.text
-    assert 'href="/ui/products/delete"' in del_page.text
+    assert 'href="../../ui/products/delete"' in del_page.text
     assert "Are you sure you want to delete" in del_page.text
     assert "confirmDeleteModal" in del_page.text
     assert "Delete Selected" in del_page.text

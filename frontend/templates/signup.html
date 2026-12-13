@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Sign Up — Inventory Reorder System</title>
-  <link rel="stylesheet" href="/static/style.css"/>
+  <link rel="stylesheet" href="{{ base_prefix }}static/style.css"/>
 </head>
 <body>
   <main class="auth-page">
@@ -19,7 +19,7 @@
         {% if error %}❌ {{ error }}{% endif %}
       </div>
 
-      <form id="signup-form" method="post" action="/signup" novalidate>
+      <form id="signup-form" method="post" action="{{ base_prefix }}signup" novalidate>
         <div class="form-group">
           <label>Account Role</label>
           <input type="hidden" id="signup_role" name="role" value="{{ selected_role or 'USER' }}"/>
@@ -80,7 +80,7 @@
           {% endif %}
         </div>
         <div class="auth-link-row">
-          Already have an account? <a href="/login">Login</a>
+          Already have an account? <a href="{{ base_prefix }}login">Login</a>
         </div>
       </div>
     </div>

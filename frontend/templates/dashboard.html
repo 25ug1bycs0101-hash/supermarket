@@ -30,7 +30,7 @@
   <div class="card">
     <div class="card-header">
       <h3>⚠ Low Stock Alerts</h3>
-      <a href="/ui/reports" style="font-size:.8rem;color:var(--text-muted)">Full report →</a>
+      <a href="{{ base_prefix }}ui/reports" style="font-size:.8rem;color:var(--text-muted)">Full report →</a>
     </div>
     {% if low_stock %}
     <div class="table-wrap">
@@ -113,7 +113,7 @@
 <div class="card">
   <div class="card-header">
     <h3>🛒 Open Purchase Orders</h3>
-    <a href="/ui/orders" style="font-size:.8rem;color:var(--text-muted)">Manage all →</a>
+    <a href="{{ base_prefix }}ui/orders" style="font-size:.8rem;color:var(--text-muted)">Manage all →</a>
   </div>
   {% if open_pos %}
   <div class="table-wrap">
@@ -182,7 +182,7 @@ document.getElementById('saleForm').addEventListener('submit', async e => {
 
   const result = document.getElementById('saleResult');
   try {
-    const res = await fetch('/sales', {
+    const res = await fetch(`${BASE_PREFIX}sales`, {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify(payload),
@@ -215,7 +215,7 @@ document.getElementById('saleForm').addEventListener('submit', async e => {
 });
 
 async function advanceStatus(poId, newStatus) {
-  const res = await fetch(`/purchase-orders/${poId}/status`, {
+  const res = await fetch(`${BASE_PREFIX}purchase-orders/${poId}/status`, {
     method: 'PATCH',
     headers: {'Content-Type':'application/json'},
     body: JSON.stringify({status: newStatus}),

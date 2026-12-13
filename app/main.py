@@ -12,7 +12,6 @@ from typing import Optional
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 
 from app.auth import (
     LoginRequiredRedirect,
@@ -22,6 +21,7 @@ from app.auth import (
 )
 from app.db import get_db
 from app.routes import auth, orders, products, reports, sales, users
+from app.templating import FRONTEND_DIR, get_base_prefix, templates
 
 logging.basicConfig(
     level=logging.INFO,
@@ -34,16 +34,13 @@ app = FastAPI(
     version="2.0.0",
 )
 
-BASE_DIR = Path(__file__).parent
-FRONTEND_DIR = BASE_DIR.parent / "frontend"
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR / "static"), name="static")
-templates = Jinja2Templates(directory=FRONTEND_DIR / "templates")
 
 
 @app.exception_handler(LoginRequiredRedirect)
 def redirect_to_login(request: Request, exc: LoginRequiredRedirect):
     """Redirect unauthenticated browser requests to the login page."""
-    return RedirectResponse(url="/login", status_code=303)
+    return RedirectResponse(url=f"{get_base_prefix(request)}login", status_code=303)
 
 
 app.include_router(auth.router)
@@ -59,7 +56,7 @@ def root(request: Request):
     """Home page: redirect to /dashboard when signed in, else show Login entry page."""
     current_user = get_optional_user(request)
     if current_user is not None:
-        return RedirectResponse(url="/dashboard", status_code=303)
+        return RedirectResponse(url=f"{get_base_prefix(request)}dashboard", status_code=303)
     return templates.TemplateResponse(
         request=request,
         name="home.html",

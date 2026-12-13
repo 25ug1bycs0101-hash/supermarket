@@ -27,8 +27,8 @@ def client(tmp_path, monkeypatch):
 def test_role_selectors_on_login_and_signup_pages(client: TestClient):
     home = client.get("/")
     assert home.status_code == 200
-    assert 'href="/login"' in home.text
-    assert 'href="/signup"' in home.text
+    assert 'href="login"' in home.text
+    assert 'href="signup"' in home.text
 
     login = client.get("/login")
     assert login.status_code == 200
@@ -36,7 +36,7 @@ def test_role_selectors_on_login_and_signup_pages(client: TestClient):
     assert 'data-role="ADMIN"' in login.text
     assert 'value="USER"' in login.text
     assert "New user?" in login.text
-    assert 'href="/signup"' in login.text
+    assert 'href="signup"' in login.text
 
     signup = client.get("/signup")
     assert signup.status_code == 200
@@ -61,9 +61,9 @@ def test_signup_as_user_creates_user_role_and_logs_audit(client: TestClient):
         follow_redirects=False,
     )
     assert resp.status_code == 303
-    assert resp.headers["location"] == "/login?msg=Account+created.+Please+login."
+    assert resp.headers["location"] == "login?msg=Account+created.+Please+login."
 
-    login_redirected = client.get(resp.headers["location"])
+    login_redirected = client.get(f"/{resp.headers['location']}")
     assert login_redirected.status_code == 200
     assert "Account created. Please login." in login_redirected.text
 
@@ -181,7 +181,7 @@ def test_signup_as_admin_with_valid_and_invalid_secret_code(client: TestClient, 
     assert admin_login.status_code == 303
     dash = client.get("/dashboard")
     assert "Logged in: new_admin (ADMIN)" in dash.text
-    assert 'href="/ui/products/delete"' in dash.text
+    assert 'href="ui/products/delete"' in dash.text
     assert client.get("/ui/products/delete").status_code == 200
 
 
@@ -240,13 +240,13 @@ def test_login_role_mismatch_and_user_rbac_restrictions(client: TestClient):
         follow_redirects=False,
     )
     assert login_resp.status_code == 303
-    assert login_resp.headers["location"] == "/dashboard"
+    assert login_resp.headers["location"] == "dashboard"
 
     dash = client.get("/dashboard")
     assert dash.status_code == 200
     assert "Logged in: user_reg (USER)" in dash.text
-    assert 'href="/ui/products/delete"' not in dash.text
-    assert 'href="/ui/users"' not in dash.text
+    assert "ui/products/delete" not in dash.text
+    assert "ui/users" not in dash.text
 
     assert client.get("/ui/products").status_code == 200
     assert client.patch("/products/1/stock", json={"stock_quantity": 25}).status_code == 200

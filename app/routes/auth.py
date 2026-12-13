@@ -10,7 +10,6 @@ POST /logout — clear session cookie and redirect to /login
 
 from collections import defaultdict
 import hmac
-from pathlib import Path
 import re
 import sqlite3
 import time
@@ -19,7 +18,6 @@ from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from app.auth import (
     SESSION_COOKIE_NAME,
@@ -30,9 +28,7 @@ from app.auth import (
 )
 from app.config import get_admin_secret_code
 from app.db import get_db
-
-FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
-templates = Jinja2Templates(directory=str(FRONTEND_DIR / "templates"))
+from app.templating import get_base_prefix, templates
 
 router = APIRouter(tags=["Authentication"])
 
@@ -112,7 +108,7 @@ def _render_signup(
 def login_page(request: Request, msg: Optional[str] = Query(None)):
     """Show the sign-in page (or redirect to /dashboard if already logged in)."""
     if get_optional_user(request) is not None:
-        return RedirectResponse(url="/dashboard", status_code=303)
+        return RedirectResponse(url=f"{get_base_prefix(request)}dashboard", status_code=303)
     display_msg = msg if msg == "Account created. Please login." else None
     return _render_login(request, msg=display_msg, selected_role="USER")
 
@@ -159,7 +155,7 @@ def login_submit(
         username=user_row["username"],
         role=user_row["role"],
     )
-    response = RedirectResponse(url="/dashboard", status_code=303)
+    response = RedirectResponse(url=f"{get_base_prefix(request)}dashboard", status_code=303)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
@@ -174,7 +170,7 @@ def login_submit(
 def signup_page(request: Request):
     """Show the self-registration page (or redirect to /dashboard if already logged in)."""
     if get_optional_user(request) is not None:
-        return RedirectResponse(url="/dashboard", status_code=303)
+        return RedirectResponse(url=f"{get_base_prefix(request)}dashboard", status_code=303)
     return _render_signup(request, selected_role="USER")
 
 
@@ -334,13 +330,13 @@ async def signup_submit(request: Request):
         )
 
     msg = quote_plus("Account created. Please login.")
-    return RedirectResponse(url=f"/login?msg={msg}", status_code=303)
+    return RedirectResponse(url=f"{get_base_prefix(request)}login?msg={msg}", status_code=303)
 
 
 @router.get("/logout")
 @router.post("/logout")
-def logout():
+def logout(request: Request):
     """Clear the session cookie and redirect to the login page."""
-    response = RedirectResponse(url="/login", status_code=303)
+    response = RedirectResponse(url=f"{get_base_prefix(request)}login", status_code=303)
     response.delete_cookie(key=SESSION_COOKIE_NAME)
     return response

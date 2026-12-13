@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Sign In — Inventory Reorder System</title>
-  <link rel="stylesheet" href="/static/style.css"/>
+  <link rel="stylesheet" href="{{ base_prefix }}static/style.css"/>
 </head>
 <body>
   <main class="auth-page">
@@ -23,7 +23,7 @@
       <div class="alert alert-danger">❌ {{ error }}</div>
       {% endif %}
 
-      <form id="login-form" method="post" action="/login">
+      <form id="login-form" method="post" action="{{ base_prefix }}login">
         <div class="form-group">
           <label>Role</label>
           <input type="hidden" id="login_role" name="role" value="{{ selected_role or 'USER' }}"/>
@@ -55,7 +55,7 @@
       <div class="auth-hint">
         <div>Roles: USER (sales and stock changes), ADMIN (full access)</div>
         <div class="auth-link-row">
-          New user? <a href="/signup">Sign Up</a>
+          New user? <a href="{{ base_prefix }}signup">Sign Up</a>
         </div>
       </div>
     </div>

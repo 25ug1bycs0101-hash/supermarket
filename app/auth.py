@@ -99,7 +99,9 @@ def require_user(request: Request) -> dict:
     user = get_optional_user(request)
     if user is None:
         accept = request.headers.get("accept", "").lower()
-        if "text/html" in accept or request.url.path.startswith("/ui") or request.url.path == "/dashboard":
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", request.url.path)
+        if "text/html" in accept or route_path.startswith("/ui") or route_path == "/dashboard":
             raise LoginRequiredRedirect()
         raise HTTPException(status_code=401, detail="Authentication required. Please log in.")
     return user

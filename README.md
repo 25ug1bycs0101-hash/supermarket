@@ -6,18 +6,36 @@ A warehouse/store system that watches stock levels and automatically raises purc
 
 ---
 
-## Quick Start
+## Running the App Locally (Python Backend Required)
+
+> **Important:** This is a dynamic **FastAPI + Jinja2 + SQLite** application — **the Python backend must be running** for the UI, CSS (`/static/style.css`), login, database queries, and API routes to work. Static hosting such as **GitHub Pages** cannot execute Python/FastAPI or SQLite, so opening the repository on GitHub or viewing `frontend/templates/*.html` directly as static files will show unstyled/unrendered templates.
+
+### Step-by-Step Local Setup
 
 ```bash
-# 1. Install dependencies
+# 1. Clone the repository and enter the project folder
+git clone https://github.com/25ug1bycs0101-hash/supermarket.git
+cd supermarket
+
+# 2. (Optional) Create & activate a virtual environment
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS / Linux:      source .venv/bin/activate
+
+# 3. Install Python dependencies
 pip install -r requirements.txt
 
-# 2. Create inventory.db (schema, triggers, views) and load seed data
+# 4. (Optional) Configure Admin Secret Code in .env (default is ADMIN123)
+copy .env.example .env   # or: cp .env.example .env
+
+# 5. Create inventory.db (schema, triggers, views) and load seed data
 python init_db.py --seed
 
-# 3. Run the app
-uvicorn app.main:app --reload
+# 6. Start the FastAPI backend server
+python -m uvicorn app.main:app --reload
 ```
+
+If hosting behind a reverse proxy under a subfolder (e.g. `https://example.com/supermarket/`), all HTML links, CSS paths (`static/style.css`), redirects, and API calls use relative `base_prefix` URLs and work both at `http://localhost:8000` and under a subfolder (e.g. `uvicorn app.main:app --root-path /supermarket`).
 
 Open **http://localhost:8000** → Home Page (with **Login** and **Sign Up** buttons)  
 Open **http://localhost:8000/login** → Sign In Page (with **User** / **Admin** role selector)  
@@ -75,6 +93,7 @@ python init_db.py --fresh --seed
 │   ├── main.py                     ← FastAPI app, protected UI pages, and auth redirect handler
 │   ├── auth.py                     ← PBKDF2 password hashing, signed cookies, RBAC dependencies
 │   ├── config.py                   ← Reads ADMIN_SECRET_CODE from .env / environment (default ADMIN123)
+│   ├── templating.py               ← Shared Jinja2 templates + subfolder-safe base_prefix helper
 │   ├── db.py                       ← sqlite3 connection helper (PRAGMA foreign_keys = ON, Row)
 │   ├── services/
 │   │   └── inventory.py            ← Reorder engine + product CRUD + audit tagging
@@ -93,7 +112,8 @@ python init_db.py --fresh --seed
 │   ├── test_reorder.py             ← 5 core reorder & trigger tests
 │   ├── test_auth_and_products.py   ← Auth, RBAC, user management & product CRUD tests
 │   ├── test_signup.py              ← Role selector login/signup, admin secret code, audit & RBAC tests
-│   └── test_delete_products.py     ← Admin Delete Products tab, PO block, deactivate & audit tests
+│   ├── test_delete_products.py     ← Admin Delete Products tab, PO block, deactivate & audit tests
+│   └── test_subfolder_paths.py     ← Subfolder-safe relative CSS/link/redirect verification tests
 ├── init_db.py                      ← Create, migrate, and seed inventory.db
 ├── requirements.txt
 └── README.md

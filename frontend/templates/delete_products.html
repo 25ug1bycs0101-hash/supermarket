@@ -232,7 +232,7 @@ async function confirmDeleteAction() {
   let fatalError = null;
 
   for (const item of pendingTargets) {
-    const res = await fetch(`/products/${item.id}`, { method: 'DELETE' });
+    const res = await fetch(`${BASE_PREFIX}products/${item.id}`, { method: 'DELETE' });
     let data = {};
     try { data = await res.json(); } catch (_) {}
 
@@ -277,7 +277,7 @@ async function confirmDeleteAction() {
   }
 
   const msg = deletedCount > 1 ? 'Products deleted' : 'Product deleted';
-  window.location.href = `/ui/products/delete?msg=${encodeURIComponent(msg)}`;
+  window.location.href = `${BASE_PREFIX}ui/products/delete?msg=${encodeURIComponent(msg)}`;
 }
 
 async function confirmDeactivateAction() {
@@ -287,7 +287,7 @@ async function confirmDeactivateAction() {
   deactBtn.textContent = 'Deactivating…';
 
   for (const item of blockedTargets) {
-    const res = await fetch(`/products/${item.id}/deactivate`, { method: 'PATCH' });
+    const res = await fetch(`${BASE_PREFIX}products/${item.id}/deactivate`, { method: 'PATCH' });
     if (!res.ok) {
       let data = {};
       try { data = await res.json(); } catch (_) {}
@@ -300,7 +300,7 @@ async function confirmDeactivateAction() {
     }
   }
 
-  window.location.href = `/ui/products/delete?msg=${encodeURIComponent('Product deactivated')}`;
+  window.location.href = `${BASE_PREFIX}ui/products/delete?msg=${encodeURIComponent('Product deactivated')}`;
 }
 </script>
 {% endblock %}

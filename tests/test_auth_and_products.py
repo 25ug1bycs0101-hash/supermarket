@@ -41,16 +41,17 @@ def test_unauthenticated_redirects_and_home_has_login(client):
     """Home page shows Login button; protected pages redirect to /login and APIs return 401."""
     home = client.get("/")
     assert home.status_code == 200
-    assert "/login" in home.text
+    assert 'href="login"' in home.text
+    assert 'href="static/style.css"' in home.text
     assert "Inventory Reorder System" in home.text
 
     dash = client.get("/dashboard", follow_redirects=False)
     assert dash.status_code == 303
-    assert dash.headers["location"] == "/login"
+    assert dash.headers["location"] == "login"
 
     ui_users = client.get("/ui/users", follow_redirects=False)
     assert ui_users.status_code == 303
-    assert ui_users.headers["location"] == "/login"
+    assert ui_users.headers["location"] == "../login"
 
     api_products = client.get("/products", follow_redirects=False)
     assert api_products.status_code == 401
@@ -68,7 +69,7 @@ def test_wrong_and_correct_login_and_logout(client):
 
     good = _login(client, "admin", "admin123", role="ADMIN")
     assert good.status_code == 303
-    assert good.headers["location"] == "/dashboard"
+    assert good.headers["location"] == "dashboard"
 
     dash = client.get("/dashboard")
     assert dash.status_code == 200
@@ -76,11 +77,11 @@ def test_wrong_and_correct_login_and_logout(client):
 
     out = client.get("/logout", follow_redirects=False)
     assert out.status_code == 303
-    assert out.headers["location"] == "/login"
+    assert out.headers["location"] == "login"
 
     after_logout = client.get("/dashboard", follow_redirects=False)
     assert after_logout.status_code == 303
-    assert after_logout.headers["location"] == "/login"
+    assert after_logout.headers["location"] == "login"
 
 
 def test_staff_rbac_enforcement(client):

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>{% block title %}Inventory System{% endblock %}</title>
   <meta name="description" content="Automated Inventory Reorder System — monitor stock and auto-raise purchase orders."/>
-  <link rel="stylesheet" href="/static/style.css"/>
+  <link rel="stylesheet" href="{{ base_prefix }}static/style.css"/>
 </head>
 <body>
 
@@ -15,29 +15,29 @@
     <span>Automated Supply Chain</span>
   </div>
   <nav>
-    <a href="/dashboard" class="nav-link {% if active=='dashboard' %}active{% endif %}">
+    <a href="{{ base_prefix }}dashboard" class="nav-link {% if active=='dashboard' %}active{% endif %}">
       <span class="icon">🏠</span> Dashboard
     </a>
-    <a href="/ui/products" class="nav-link {% if active=='products' %}active{% endif %}">
+    <a href="{{ base_prefix }}ui/products" class="nav-link {% if active=='products' %}active{% endif %}">
       <span class="icon">📋</span> Products &amp; Stock
     </a>
     {% if current_user and current_user.role == 'ADMIN' %}
-    <a href="/ui/products/delete" class="nav-link {% if active=='delete-products' %}active{% endif %}">
+    <a href="{{ base_prefix }}ui/products/delete" class="nav-link {% if active=='delete-products' %}active{% endif %}">
       <span class="icon">🗑️</span> Delete Products
     </a>
     {% endif %}
-    <a href="/ui/orders" class="nav-link {% if active=='orders' %}active{% endif %}">
+    <a href="{{ base_prefix }}ui/orders" class="nav-link {% if active=='orders' %}active{% endif %}">
       <span class="icon">🛒</span> Purchase Orders
     </a>
-    <a href="/ui/reports" class="nav-link {% if active=='reports' %}active{% endif %}">
+    <a href="{{ base_prefix }}ui/reports" class="nav-link {% if active=='reports' %}active{% endif %}">
       <span class="icon">📊</span> Reports
     </a>
     {% if current_user and current_user.role == 'ADMIN' %}
-    <a href="/ui/users" class="nav-link {% if active=='users' %}active{% endif %}">
+    <a href="{{ base_prefix }}ui/users" class="nav-link {% if active=='users' %}active{% endif %}">
       <span class="icon">👤</span> User Management
     </a>
     {% endif %}
-    <a href="/docs" class="nav-link" target="_blank">
+    <a href="{{ base_prefix }}docs" class="nav-link" target="_blank">
       <span class="icon">📄</span> API Docs
     </a>
   </nav>
@@ -46,12 +46,12 @@
       <div class="sidebar-user">Logged in: {{ current_user.username }} ({{ current_user.role }})</div>
       <div class="sidebar-meta">
         <span>v2.0.0 &nbsp;·&nbsp; SQLite</span>
-        <a href="/logout" class="btn btn-danger btn-sm">Logout</a>
+        <a href="{{ base_prefix }}logout" class="btn btn-danger btn-sm">Logout</a>
       </div>
     {% else %}
       <div class="sidebar-meta">
         <span>v2.0.0 &nbsp;·&nbsp; SQLite</span>
-        <a href="/login" class="btn btn-primary btn-sm">Login</a>
+        <a href="{{ base_prefix }}login" class="btn btn-primary btn-sm">Login</a>
       </div>
     {% endif %}
   </div>
@@ -63,7 +63,7 @@
     <div class="topbar-right">
       <span class="badge">{% block page_badge %}{% endblock %}</span>
       {% if not current_user %}
-      <a href="/login" class="btn btn-primary btn-sm">Login</a>
+      <a href="{{ base_prefix }}login" class="btn btn-primary btn-sm">Login</a>
       {% endif %}
     </div>
   </div>
@@ -76,6 +76,7 @@
 </div>
 
 <script>
+const BASE_PREFIX = {{ base_prefix|tojson }};
 function flash(msg, type='success') {
   const el = document.createElement('div');
   el.className = `flash-msg ${type}`;

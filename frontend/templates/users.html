@@ -138,7 +138,7 @@ document.getElementById('userCreateForm').addEventListener('submit', async e => 
     password: document.getElementById('new_password').value,
     role:     document.getElementById('new_role').value,
   };
-  const res = await fetch('/users', {
+  const res = await fetch(`${BASE_PREFIX}users`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload),
@@ -176,7 +176,7 @@ document.getElementById('userEditForm').addEventListener('submit', async e => {
     role:     document.getElementById('edit_role').value,
     password: document.getElementById('edit_password').value || null,
   };
-  const res = await fetch(`/users/${userId}`, {
+  const res = await fetch(`${BASE_PREFIX}users/${userId}`, {
     method: 'PUT',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload),
@@ -194,7 +194,7 @@ document.getElementById('userEditForm').addEventListener('submit', async e => {
 
 async function deleteUser(userId, username) {
   if (!confirm(`Delete user '${username}'?`)) return;
-  const res = await fetch(`/users/${userId}`, { method: 'DELETE' });
+  const res = await fetch(`${BASE_PREFIX}users/${userId}`, { method: 'DELETE' });
   const data = await res.json();
   if (res.ok) {
     flash(`User ${username} deleted`, 'success');
